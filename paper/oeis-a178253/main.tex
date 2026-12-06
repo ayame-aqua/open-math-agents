@@ -51,11 +51,11 @@ Independent Researcher\\
 \begin{abstract}
 Let $s_2(n)$ denote the binary sum-of-digits (Hamming weight) of a nonnegative integer $n$.
 An integer $n$ is \emph{evil} (\seqnum{A001969}) if $s_2(n)$ is even, and \emph{odious} (\seqnum{A000069}) if $s_2(n)$ is odd.
-Sequence \seqnum{A178253} asks for the least positive integer $m = a(n)$ such that the $n$-th positive evil number raised to the $m$-th power is odious, and it has been conjectured that $a(n)$ exists for every positive evil number.
+For a positive evil integer $x$, let $a(x)$ denote the least integer $m \ge 1$ such that $x^m$ is odious; sequence \seqnum{A178253} lists the values $a(x)$ as $x$ ranges over the positive evil numbers, and it has been conjectured that $a(x)$ exists for every positive evil integer $x$.
 
 We establish two complementary sets of results toward this conjecture, accompanied by complete formal proofs in Lean~4.
 First, by analyzing the $S_k$-orbit structure of multinomial expansions via Lucas's theorem, we determine the exact parity of the generic binary weight $G(k,m)$ of sufficiently lacunary weight-$k$ powers.
-This yields a $2$-adic divisibility obstruction $2^{v_2(k)} \mid a(n)$ (giving an explicit proof that $\limsup a(n) = \infty$), a periodicity law showing that $13/16$ of all even weights satisfy $a(n) \le 28$ with asymptotic density~$1$ (in particular, $a(n) = 2$ with density~$1$ for every $k \equiv 2 \pmod{4}$), and the exact threshold $a(y) = 24$ with asymptotic density~$1$ among all weight-$4$ integers.
+This yields a $2$-adic divisibility obstruction $2^{v_2(k)} \mid a(x)$ (giving an explicit proof that $\limsup a(x) = \infty$), a periodicity law showing that $13/16$ of all even weights satisfy $a(x) \le 28$ with asymptotic density~$1$ (in particular, $a(x) = 2$ with density~$1$ for every $k \equiv 2 \pmod{4}$), and the exact threshold $a(y) = 24$ with asymptotic density~$1$ among all weight-$4$ integers.
 Second, we introduce a verified polynomial-in-$2^t$ reflection engine and a unimodular polytope-chamber decomposition in Lean~4 to prove unconditionally that every weight-$4$ evil number $x = 2^r y$ with odd part $y \not\equiv 1 \pmod{8}$ (covering $75\%$ of all odd weight-$4$ bases) possesses an odious power, with sharp uniform bounds $a(y) \le 4$ for $y \equiv 7 \pmod{8}$, $a(y) \le 17$ for $y \equiv 3 \pmod{8}$, and $a(y) \le 13$ for $y \equiv 5 \pmod{8}$.
 \end{abstract}
 
@@ -126,7 +126,7 @@ In this paper we attack Conjecture~\ref{conj:a178253} from two directions---gene
   A key technical ingredient is a lightweight verified reflection engine for polynomials evaluated at $2^t$ coupled with a $16$-bit chunked popcount evaluator, which checks all $70$ infinite rays and $614$ finite certificates in $21$~seconds.
 \end{enumerate}
 
-\section{Preliminaries and Non-Overlapping Block Additivity}
+\section{Preliminaries and Block Additivity}
 \label{sec:prelim}
 
 We begin with the elementary binary digit identities that allow us to decompose powers into non-overlapping blocks.
@@ -177,7 +177,7 @@ The shifted exponents $e'(i) = e(i) - (e(i_0) + B)$ on $S'$ still satisfy hypoth
 
 In particular, setting $c(i) = 1$ and $B = 1$ recovers the basic fact that any sum of distinct powers of $2$ has binary weight equal to the number of summands: $s_2\!\left(\sum_{e \in E} 2^e\right) = |E|$.
 
-\section{Generic Multinomial Parity and Lacunary Evil Numbers}
+\section{Generic Multinomial Parity and Lacunary Bases}
 \label{sec:lacunary}
 
 Let $k \ge 2$ be even and consider a weight-$k$ integer $n = \sum_{j=1}^k 2^{a_j}$ with $0 \le a_1 < a_2 < \cdots < a_k$.
@@ -398,7 +398,7 @@ whose $15$ coefficients $c_{j,k} = \frac{4!}{(4-j-k)!\,j!\,k!} 5^{4-j-k}$ have b
   \sum_{0 \le j + k \le 4} s_2(c_{j,k}) = 5 + 6 + 4 + 2 + 1 + 6 + 4 + 4 + 1 + 4 + 4 + 2 + 2 + 1 + 1 = 47 \equiv 1 \pmod{2}.
 \]
 
-Ordering the $15$ linear forms $j b + k c$ partitions the positive cone $\{b \ge 10, b < c\}$ according to the five critical slopes $c/b \in \{1, \tfrac{4}{3}, \tfrac{3}{2}, 2, 3, 4\}$ into six open chambers.
+Ordering the $15$ linear forms $j b + k c$ partitions the positive cone $\{b \ge 10, b < c\}$ according to the five interior critical slopes $c/b \in \{\tfrac{4}{3}, \tfrac{3}{2}, 2, 3, 4\}$ (together with the boundary $c/b = 1$) into six open chambers.
 Remarkably, every one of these six chambers admits a unimodular bijection $(u, v) \in \N^2 \mapsto (b, c)$ (determinant $\pm 1$) under which every consecutive exponent gap is a nonnegative linear combination of $u, v$ plus a constant at least the bit-length of the preceding coefficient; see Table~\ref{tab:chambers}.
 Hence by Lemma~\ref{lem:sep}, $s_2(y^4) = 47$ throughout all six open chambers.
 
@@ -449,12 +449,12 @@ $c - 4b$ & $b \ge 10,\; -8 \le c - 4b \le 0$ & $9$ & $42$ & $5$ & $16$ \\
 \label{sec:lean}
 
 Case-heavy combinatorial proofs over hundreds of boundary rays and finite tail cases are notoriously prone to oversight by hand.
-To eliminate any possibility of arithmetic or case-coverage error, we formally verified all main results in Lean~4 (toolchain \texttt{v4.33.1}) using \texttt{Mathlib}~\cite{Mathlib2020}, under strict compilation flags (\texttt{-DautoImplicit=false -DrelaxedAutoImplicit=false}) and audited every theorem to ensure zero \texttt{sorry}s and reliance solely on the standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
+To eliminate any possibility of arithmetic or case-coverage error, we formally verified all main results in Lean~4 (toolchain \texttt{v4.33.1}) using \texttt{Mathlib}~\cite{Mathlib2020}, with the strict options \texttt{autoImplicit = false} and \texttt{relaxedAutoImplicit = false}, and audited every theorem to ensure zero \texttt{sorry}s and reliance solely on the standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
 
 Our formalization consists of two completely self-contained \texttt{Mathlib}-only Lean~4 modules (available at \url{https://github.com/ayame-aqua/oeis-a178253-lean}):
 \begin{enumerate}
-  \item \texttt{OeisA178253/LacunaryOdious.lean} ($804$ lines, compiles in $10.8\text{ s}$): a self-contained proof of Lemma~\ref{lem:sep} (\texttt{digits\_two\_sum\_separated}), Theorem~\ref{thm:k2mod4} (\texttt{lacunary\_weight\_two\_mod\_four\_square\_odious}), the $S_4$-involution parity theorem (\texttt{G4\_even\_of\_not\_dvd}, \texttt{G4\_mod\_two\_four\_mul}), minimality of $m = 24$ (\texttt{G4\_even\_lt\_24}, \texttt{G4\_odd\_24}), and Theorem~\ref{thm:w4-lacunary} (\texttt{lacunary\_weight\_four\_exact\_24}).
-  \item \texttt{OeisA178253/Weight4Odious.lean} ($1049$ lines, compiles in $\approx 20\text{ s}$): the complete unconditional proof of Theorem~\ref{thm:w4-uncond} (\texttt{weight\_four\_not\_one\_mod\_eight} and \texttt{weight\_four\_even\_shift}) covering $100\%$ of odd weight-$4$ bases with $y \not\equiv 1 \pmod{8}$ (including $y = 15$).
+  \item \texttt{OeisA178253/LacunaryOdious.lean} ($804$ lines, compiles in $10.8\text{ s}$): a self-contained proof of Lemma~\ref{lem:sep} (\texttt{digits\_two\_sum\_separated}), Theorem~\ref{thm:k2mod4} (via \texttt{lacunary\_weight\_two\_mod\_four\_}\allowbreak\texttt{square\_odious}), the $S_4$-involution parity theorem (\texttt{G4\_even\_of\_not\_dvd}, \texttt{G4\_mod\_two\_four\_mul}), minimality of $m = 24$ (\texttt{G4\_even\_lt\_24}, \texttt{G4\_odd\_24}), and Theorem~\ref{thm:w4-lacunary} (\texttt{lacunary\_weight\_four\_exact\_24}).
+  \item \texttt{OeisA178253/Weight4Odious.lean} ($1049$ lines, compiles in $\approx 18\text{ s}$): the complete unconditional proof of Theorem~\ref{thm:w4-uncond} (\texttt{weight\_four\_not\_one\_mod\_eight} and \texttt{weight\_four\_even\_shift}) covering $100\%$ of odd weight-$4$ bases with $y \not\equiv 1 \pmod{8}$ (including $y = 15$).
 \end{enumerate}
 
 A notable engineering feature of the Lean~4 proof is our \emph{verified polynomial-in-$2^t$ reflection engine}.
