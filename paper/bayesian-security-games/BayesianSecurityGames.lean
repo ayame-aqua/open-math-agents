@@ -627,9 +627,10 @@ lemma expTotalMass_pos (d : ℕ) : 0 < expTotalMass d := by
   exact Finset.sum_pos (fun θ _ => expRawP_pos d θ) Finset.univ_nonempty
 
 /-- Rational scaling parameters for `expGame d`:
-  `D = 2^(d+2)`, `ε = 1 / ((2*d + 2) * D^2)`. -/
+  `D = 2^(d+2)`, `ε = 1 / (32 * (2*d + 2) * 2^d * D^2)` (still `O(d)` bits!). -/
 def expD (d : ℕ) : ℚ := (2 ^ (d + 2) : ℕ)
-def expEps (d : ℕ) : ℚ := 1 / (((2 * d + 2 : ℕ) : ℚ) * expD d * expD d)
+def expEps (d : ℕ) : ℚ :=
+  1 / (32 * ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d * expD d)
 
 lemma expD_pos (d : ℕ) : 0 < expD d := by
   unfold expD; positivity
@@ -637,11 +638,13 @@ lemma expD_pos (d : ℕ) : 0 < expD d := by
 lemma expEps_pos (d : ℕ) : 0 < expEps d := by
   unfold expEps
   have h1 : (0 : ℚ) < ((2 * d + 2 : ℕ) : ℚ) := by positivity
-  have h2 := expD_pos d
+  have h2 : (0 : ℚ) < ((2 ^ d : ℕ) : ℚ) := by positivity
+  have h3 := expD_pos d
   positivity
 
 /-- Explicit `O(d)`-bit Bayesian simple security game `expGame d` (`m = 2d+2`, `k = 4d+2`)
-with ONLY ONE non-unit slope entry (`θ = 4d+1`, `t = 2d+1`, `b = 1 + ε * D`). -/
+with ONLY ONE non-unit slope entry (`θ = 4d+1`, `t = 2d+1`, `b = 1 + ε * D`) and shifted
+bypass offset `C_byp = -2^d` keeping every equilibrium coverage in `[1/4, 13/16]`. -/
 def expGame (d : ℕ) : SecurityGame (2 * d + 2) (4 * d + 2) where
   w t := (expTotalMass d : ℚ) / (expRawQ d t : ℚ)
   p θ := (expRawP d θ : ℚ) / (expTotalMass d : ℚ)
@@ -653,7 +656,7 @@ def expGame (d : ℕ) : SecurityGame (2 * d + 2) (4 * d + 2) where
       else 10 - expEps d * ((2 ^ (d + 4) : ℕ) : ℚ)
     else
       if t.val = 2 * d then 10
-      else if t.val = 2 * d + 1 then 10 + expEps d
+      else if t.val = 2 * d + 1 then 10 + expEps d * ((2 ^ d : ℕ) : ℚ)
       else 10 - expEps d * ((2 ^ (d + 4) : ℕ) : ℚ)
   b θ t :=
     if θ.val = 4 * d + 1 ∧ t.val = 2 * d + 1 then 1 + expEps d * expD d else 1
@@ -671,7 +674,7 @@ def expGame (d : ℕ) : SecurityGame (2 * d + 2) (4 * d + 2) where
     · norm_num
 
 /-- Exact rational equilibrium coverage `c^(j)` of `expGame d` at step `j ≤ 2^d`. -/
-def expTau (d j : ℕ) : ℚ := ((2 * j : ℚ) * (1 + expEps d * expD d) + 1) / expD d
+def expTau (d j : ℕ) : ℚ := ((2 * j : ℚ) * (1 + expEps d * expD d) + ((2 ^ d : ℕ) : ℚ)) / expD d
 
 def expCov (d j : ℕ) (v : Fin (2 * d + 2)) : ℚ :=
   expTau d j - expEps d * (dPot d j v : ℚ)
@@ -688,8 +691,8 @@ def expAtk (d j : ℕ) (θ : Fin (4 * d + 2)) (t : Fin (2 * d + 2)) : ℚ :=
     else if t.val = 2 * d + 1 then ((2 ^ d - j : ℕ) : ℚ) / ((2 ^ d : ℕ) : ℚ)
     else 0
 
-lemma expCov_bounds (d j : ℕ) (hj : j ≤ 2 ^ d) (v : Fin (2 * d + 2)) :
-    0 < expCov d j v ∧ expCov d j v < 1 := by
+lemma expCov_box (d j : ℕ) (hj : j ≤ 2 ^ d) (v : Fin (2 * d + 2)) :
+    (1 / 4 : ℚ) ≤ expCov d j v ∧ expCov d j v ≤ 13 / 16 := by
   have hD_pos : 0 < expD d := expD_pos d
   have heps_pos : 0 < expEps d := expEps_pos d
   have hpot_le : (dPot d j v : ℚ) ≤ (2 * j : ℚ) := by
@@ -700,38 +703,51 @@ lemma expCov_bounds (d j : ℕ) (hj : j ≤ 2 ^ d) (v : Fin (2 * d + 2)) :
   have hm_ge : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) := by
     have : 2 ≤ 2 * d + 2 := by omega
     exact_mod_cast this
-  have hD_ge : (4 : ℚ) ≤ expD d := by
-    rw [hD_eq]
-    have h1 : (1 : ℚ) ≤ (2 ^ d : ℚ) := one_le_pow₀ (by norm_num)
-    linarith
-  have hepsD_le : expEps d * expD d ≤ 1 / 8 := by
+  have h2d_ge : (1 : ℚ) ≤ (2 ^ d : ℚ) := one_le_pow₀ (by norm_num)
+  have hD_ge : (4 : ℚ) ≤ expD d := by linarith
+  have hepsD_le : expEps d * expD d ≤ 1 / 256 := by
     unfold expEps
     have hD_ne : expD d ≠ 0 := ne_of_gt hD_pos
-    have hrew : 1 / (((2 * d + 2 : ℕ) : ℚ) * expD d * expD d) * expD d =
-        1 / (((2 * d + 2 : ℕ) : ℚ) * expD d) := by field_simp
+    have h2d_pos : (0 : ℚ) < ((2 ^ d : ℕ) : ℚ) := by positivity
+    have hrew : 1 / (32 * ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d * expD d) * expD d =
+        1 / (32 * ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d) := by field_simp
     rw [hrew, div_le_div_iff₀ (by positivity) (by norm_num)]
-    nlinarith
-  constructor
-  · -- 0 < expCov d j v
-    unfold expCov expTau
-    have h1 : expEps d * (dPot d j v : ℚ) ≤ (2 * j : ℚ) * expEps d := by
+    have h2d_eq : ((2 ^ d : ℕ) : ℚ) = (2 ^ d : ℚ) := by push_cast; rfl
+    rw [h2d_eq]
+    have hprod : (8 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) * (2 ^ d : ℚ) * expD d := by
+      have h12 : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) * (2 ^ d : ℚ) := by nlinarith
       nlinarith
-    have h2 : (2 * j : ℚ) * expEps d = ((2 * j : ℚ) * (expEps d * expD d)) / expD d := by
-      field_simp
-    have h3 : ((2 * j : ℚ) * (expEps d * expD d)) / expD d <
-        ((2 * j : ℚ) * (1 + expEps d * expD d) + 1) / expD d := by
-      apply div_lt_div_of_pos_right _ hD_pos
+    linarith
+  have htau_split : expTau d j = ((2 * j : ℚ) + (2 ^ d : ℚ)) / expD d + (2 * j : ℚ) * expEps d := by
+    unfold expTau
+    have hD_ne : expD d ≠ 0 := ne_of_gt hD_pos
+    push_cast
+    field_simp
+    ring
+  constructor
+  · unfold expCov
+    rw [htau_split]
+    have h1 : expEps d * (dPot d j v : ℚ) ≤ (2 * j : ℚ) * expEps d := by nlinarith
+    have h2 : (1 / 4 : ℚ) ≤ ((2 * j : ℚ) + (2 ^ d : ℚ)) / expD d := by
+      rw [div_le_div_iff₀ (by norm_num) hD_pos]
       have hj0 : (0 : ℚ) ≤ (j : ℚ) := Nat.cast_nonneg j
       linarith
     linarith
-  · -- expCov d j v < 1
-    unfold expCov expTau
+  · unfold expCov
+    rw [htau_split]
     have hpot_nn : (0 : ℚ) ≤ expEps d * (dPot d j v : ℚ) := by positivity
-    have htau_lt : ((2 * j : ℚ) * (1 + expEps d * expD d) + 1) / expD d < 1 := by
-      rw [div_lt_one hD_pos]
-      have h2j : (2 * j : ℚ) ≤ expD d / 2 := by linarith
+    have h1 : ((2 * j : ℚ) + (2 ^ d : ℚ)) / expD d ≤ 3 / 4 := by
+      rw [div_le_div_iff₀ hD_pos (by norm_num)]
+      linarith
+    have h2 : (2 * j : ℚ) * expEps d ≤ 1 / 16 := by
+      have h2j_le : (2 * j : ℚ) ≤ expD d := by linarith
       nlinarith
     linarith
+
+lemma expCov_bounds (d j : ℕ) (hj : j ≤ 2 ^ d) (v : Fin (2 * d + 2)) :
+    0 < expCov d j v ∧ expCov d j v < 1 := by
+  have ⟨h1, h2⟩ := expCov_box d j hj v
+  exact ⟨by linarith, by linarith⟩
 
 /-- Helper: exact sum of `expAtk` over all targets `t` equals `1`. -/
 lemma expAtk_sum (d j : ℕ) (hj : j ≤ 2 ^ d) (θ : Fin (4 * d + 2)) :
@@ -1057,10 +1073,16 @@ theorem expGame_strictly_increasing_budget (d j : ℕ) (hj : j < 2 ^ d) :
     calc expEps d * ∑ v : Fin (2 * d + 2), (dPot d (j + 1) v : ℚ)
         ≤ expEps d * (((2 * d + 2 : ℕ) : ℚ) * (expD d / 2)) :=
           mul_le_mul_of_nonneg_left hpot_ub (le_of_lt heps_pos)
-      _ = 1 / (2 * expD d) := by
+      _ ≤ 1 / (2 * expD d) := by
           unfold expEps
           have hm_ne : ((2 * d + 2 : ℕ) : ℚ) ≠ 0 := ne_of_gt hm_pos
-          field_simp
+          have h2d_ge : (1 : ℚ) ≤ ((2 ^ d : ℕ) : ℚ) := by exact_mod_cast Nat.one_le_two_pow
+          have h2d_pos : (0 : ℚ) < ((2 ^ d : ℕ) : ℚ) := by positivity
+          have hrew : 1 / (32 * ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d * expD d) *
+              (((2 * d + 2 : ℕ) : ℚ) * (expD d / 2)) =
+              1 / (64 * ((2 ^ d : ℕ) : ℚ) * expD d) := by field_simp; ring
+          rw [hrew, div_le_div_iff₀ (by positivity) (by positivity)]
+          nlinarith
   have hmain_lb : 1 / (2 * expD d) < ((2 * d + 2 : ℕ) : ℚ) * (2 / expD d + 2 * expEps d) := by
     have h1 : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) := by
       have : 2 ≤ 2 * d + 2 := by omega
@@ -1075,28 +1097,35 @@ theorem expGame_strictly_increasing_budget (d j : ℕ) (hj : j < 2 ^ d) :
     nlinarith
   nlinarith
 
-lemma dSrc_zero (d : ℕ) : dSrc d ⟨0, by omega⟩ = 0 := by
+lemma dSrc_zero (d : ℕ) : dSrc d 0 = 0 := by
   induction d with
   | zero => rfl
   | succ d ih => simp [dSrc, dEdge]; exact ih
 
-lemma dDst_zero (d : ℕ) : dDst d ⟨0, by omega⟩ = 1 := by
+lemma dDst_zero (d : ℕ) : dDst d 0 = 1 := by
   induction d with
   | zero => rfl
   | succ d ih => simp [dDst, dEdge]; exact ih
 
-lemma dCap_zero (d : ℕ) : dCap d ⟨0, by omega⟩ = 1 := by
+lemma dCap_zero (d : ℕ) : dCap d 0 = 1 := by
   induction d with
   | zero => rfl
   | succ d ih => simp [dCap, dEdge]; exact ih
+
+lemma dCost_zero (d : ℕ) : dCost d 0 = 1 := by
+  induction d with
+  | zero => rfl
+  | succ d ih => simp [dCost, dEdge]; exact ih
 
 /-- **Theorem 3(c) (Single-Type `2^d`-Flip Theorem)**: The single base attacker type `θ = 0`
 alternates deterministically between `0` and `1` on target `t = 1` across ALL `2^d + 1` equilibria! -/
 theorem expGame_base_type_flips (d j : ℕ) (hj : j ≤ 2 ^ d) :
     expAtk d j ⟨0, by omega⟩ ⟨1, by omega⟩ = if j % 2 = 0 then 0 else 1 := by
   have hfl := dFlow_base_parity d j hj
+  have h0eq : (⟨0, by omega⟩ : Fin (4 * d + 1)) = 0 := rfl
+  rw [h0eq] at hfl
   unfold expAtk
-  simp only [Nat.zero_lt_succ, ↓reduceDIte, dSrc_zero d, dDst_zero d, dCap_zero d, hfl,
+  simp only [Nat.zero_lt_succ, ↓reduceDIte, h0eq, dSrc_zero d, dDst_zero d, dCap_zero d, hfl,
     show (1 : ℕ) ≠ 0 by omega, ↓reduceIte, Nat.cast_one, div_one]
   have hmod : j % 2 = 0 ∨ j % 2 = 1 := Nat.mod_two_eq_zero_or_one j
   rcases hmod with h0 | h1
@@ -1109,6 +1138,666 @@ theorem expGame_single_perturbed_slope (d : ℕ) (θ : Fin (4 * d + 2)) (t : Fin
     (hne : ¬(θ.val = 4 * d + 1 ∧ t.val = 2 * d + 1)) :
     (expGame d).b θ t = 1 := by
   simp [expGame, hne]
+
+/-! ### Fixed-Budget Universal Support-Flip Theorem (Resolves Branch Selection Unconditionally!) -/
+
+/-- Exact potential gap on the base edge `(0 → 1)`: `π(1) - π(0) = 0` for even `j`, `2` for odd `j`. -/
+lemma dPot_base_diff (d j : ℕ) (hj : j ≤ 2 ^ d) :
+    dPot d j ⟨1, by omega⟩ = dPot d j ⟨0, by omega⟩ + if j % 2 = 0 then 0 else 2 := by
+  induction d generalizing j with
+  | zero =>
+    have hj1 : j ≤ 1 := by simpa using hj
+    have h01 : j = 0 ∨ j = 1 := by omega
+    rcases h01 with rfl | rfl <;> simp [dPot]
+  | succ d ih =>
+    have hpow : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
+    simp only [dPot, show 1 < 2 * d + 2 by omega, show 0 < 2 * d + 2 by omega, ↓reduceDIte]
+    by_cases hle : j ≤ 2 ^ d
+    · simp only [hle, ↓reduceIte]
+      exact ih j hle
+    · simp only [hle, ↓reduceIte]
+      have hih := ih (2 ^ (d + 1) - j) (by omega)
+      have hmod : (2 ^ (d + 1) - j) % 2 = j % 2 := by omega
+      rw [hmod] at hih
+      omega
+
+/-- Every `IsBayesNash` with budget strictly in `(0, m)` is an `IsLambdaBNE` for some `lam`. -/
+lemma IsBayesNash.exists_isLambdaBNE {m k : ℕ} {G : SecurityGame m k} {r : ℚ}
+    {c : Fin m → ℚ} {x : Fin k → Fin m → ℚ}
+    (h : IsBayesNash G r c x) (hr_lt : r < (m : ℚ)) :
+    ∃ lam : ℚ, IsLambdaBNE G lam c x := by
+  classical
+  let S : Finset (Fin m) := Finset.univ.filter (fun s => c s < 1)
+  have hS_ne : S.Nonempty := by
+    by_contra hempty
+    rw [Finset.not_nonempty_iff_eq_empty] at hempty
+    have hall1 : ∀ s : Fin m, 1 ≤ c s := by
+      intro s
+      by_contra hlt; push Not at hlt
+      have : s ∈ S := Finset.mem_filter.mpr ⟨Finset.mem_univ _, hlt⟩
+      rw [hempty] at this; exact Finset.notMem_empty s this
+    have hsum_ge : (m : ℚ) ≤ ∑ s : Fin m, c s := by
+      calc (m : ℚ) = ∑ _s : Fin m, (1 : ℚ) := by simp
+        _ ≤ ∑ s : Fin m, c s := Finset.sum_le_sum fun s _ => hall1 s
+    linarith [h.hc_sum]
+  let lam : ℚ := S.sup' hS_ne (fun s => defGain G x s)
+  refine ⟨lam, ⟨h.hc_nonneg, h.hc_le_one, h.hx_nonneg, h.hx_sum, h.hatk_br, ?_, ?_⟩⟩
+  · intro t ht
+    exact Finset.sup'_le hS_ne _ fun s hs => h.hdef_br t s ht (Finset.mem_filter.mp hs).2
+  · intro s hs
+    exact Finset.le_sup' (fun s => defGain G x s) (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hs⟩)
+
+/-- Sum of `atkMass` over all targets equals `1` for any valid attacker strategy. -/
+lemma atkMass_sum_eq_one {m k : ℕ} (G : SecurityGame m k) {x : Fin k → Fin m → ℚ}
+    (hx_sum : ∀ θ, ∑ t, x θ t = 1) :
+    ∑ t : Fin m, atkMass G x t = 1 := by
+  unfold atkMass
+  rw [Finset.sum_comm]
+  have h1 : ∀ θ : Fin k, ∑ t : Fin m, G.p θ * x θ t = G.p θ := by
+    intro θ; rw [← Finset.mul_sum, hx_sum θ, mul_one]
+  simp_rw [h1]
+  exact G.hp_sum
+
+/-- Sum of `1 / w_t` on `expGame d` equals `1`. -/
+lemma expGame_inv_w_sum (d : ℕ) :
+    ∑ t : Fin (2 * d + 2), (1 / (expGame d).w t) = 1 := by
+  have h0 := expGame_defGain_eq_one d 0 (Nat.zero_le _)
+  have hterm : ∀ t : Fin (2 * d + 2), 1 / (expGame d).w t = atkMass (expGame d) (expAtk d 0) t := by
+    intro t
+    have hg := h0 t
+    unfold defGain at hg
+    have hw_ne : (expGame d).w t ≠ 0 := ne_of_gt ((expGame d).hw t)
+    field_simp
+    linarith
+  simp_rw [hterm]
+  exact atkMass_sum_eq_one (expGame d) (expAtk_sum d 0 (Nat.zero_le _))
+
+/-- Helper: best-response expectation inequality for any distribution `y` against a BR `x`. -/
+lemma atkBR_sum_le {m k : ℕ} (G : SecurityGame m k) {c : Fin m → ℚ} {x y : Fin k → Fin m → ℚ}
+    (hx_nn : ∀ θ t, 0 ≤ x θ t) (hx_sum : ∀ θ, ∑ t, x θ t = 1)
+    (hy_nn : ∀ θ t, 0 ≤ y θ t) (hy_sum : ∀ θ, ∑ t, y θ t = 1)
+    (hbr : ∀ θ t s, 0 < x θ t → atkUtil G c θ s ≤ atkUtil G c θ t) (θ : Fin k) :
+    ∑ t : Fin m, y θ t * atkUtil G c θ t ≤ ∑ t : Fin m, x θ t * atkUtil G c θ t := by
+  have hex : ∃ t₀ : Fin m, 0 < x θ t₀ := by
+    by_contra hall; push Not at hall
+    have h0 : ∑ t : Fin m, x θ t ≤ 0 := Finset.sum_nonpos fun t _ => hall t
+    linarith [hx_sum θ]
+  obtain ⟨t₀, ht₀⟩ := hex
+  have hle_y : ∑ t : Fin m, y θ t * atkUtil G c θ t ≤ atkUtil G c θ t₀ := by
+    calc ∑ t : Fin m, y θ t * atkUtil G c θ t
+        ≤ ∑ t : Fin m, y θ t * atkUtil G c θ t₀ :=
+          Finset.sum_le_sum fun t _ => mul_le_mul_of_nonneg_left (hbr θ t₀ t ht₀) (hy_nn θ t)
+      _ = (∑ t : Fin m, y θ t) * atkUtil G c θ t₀ := by rw [← Finset.sum_mul]
+      _ = atkUtil G c θ t₀ := by rw [hy_sum θ, one_mul]
+  have heq_x : ∑ t : Fin m, x θ t * atkUtil G c θ t = atkUtil G c θ t₀ := by
+    have hterm : ∀ t : Fin m, x θ t * atkUtil G c θ t = x θ t * atkUtil G c θ t₀ := by
+      intro t
+      by_cases hpos : 0 < x θ t
+      · have h1 := hbr θ t₀ t ht₀
+        have h2 := hbr θ t t₀ hpos
+        rw [le_antisymm h1 h2]
+      · have h0 : x θ t = 0 := le_antisymm (not_lt.mp hpos) (hx_nn θ t)
+        simp [h0]
+    simp_rw [hterm]
+    rw [← Finset.sum_mul, hx_sum θ, one_mul]
+  linarith
+
+/-- **Theorem 3(e) (Fixed-Budget Universal Support-Flip Theorem — Branch-Selection Free!)**:
+For EVERY `d : ℕ`, EVERY `j ≤ 2^d`, and EVERY Bayes–Nash equilibrium `(c, x)` of `expGame d`
+at total coverage budget `r_j = ∑ v, expCov d j v` (regardless of equilibrium branch or tie-breaking!),
+the base attacker type `θ = 0` satisfies
+  `|x 0 1 - (if j % 2 = 0 then 0 else 1)| ≤ 1 / 4`.
+Consequently, ANY continuous budget-increasing equilibrium path of the SINGLE fixed game `expGame d`
+from budget `0` to `⌊r_{2^d}⌋` MUST flip `x 0 1` across `[≤ 1/4, ≥ 3/4]` at least `2^d - 1` times! -/
+theorem expGame_all_BNE_flip (d j : ℕ) (hj : j ≤ 2 ^ d)
+    {c : Fin (2 * d + 2) → ℚ} {x : Fin (4 * d + 2) → Fin (2 * d + 2) → ℚ}
+    (hbne : IsBayesNash (expGame d) (∑ v, expCov d j v) c x) :
+    |x ⟨0, by omega⟩ ⟨1, by omega⟩ - (if j % 2 = 0 then (0 : ℚ) else 1)| ≤ 1 / 4 := by
+  have hD_pos : 0 < expD d := expD_pos d
+  have heps_pos : 0 < expEps d := expEps_pos d
+  have hD_eq : expD d = 4 * (2 ^ d : ℚ) := by unfold expD; push_cast; ring
+  have h2d_pos : (0 : ℚ) < ((2 ^ d : ℕ) : ℚ) := by positivity
+  have hm_pos : (0 : ℚ) < ((2 * d + 2 : ℕ) : ℚ) := by positivity
+  -- Step 1: r_j ∈ [m/4, 13m/16] ⊂ (0, m), so ∃ lam with IsLambdaBNE (expGame d) lam c x
+  have hr_lo : ((2 * d + 2 : ℕ) : ℚ) * (1 / 4) ≤ ∑ v, expCov d j v := by
+    calc ((2 * d + 2 : ℕ) : ℚ) * (1 / 4) = ∑ _v : Fin (2 * d + 2), (1 / 4 : ℚ) := by simp
+      _ ≤ ∑ v, expCov d j v := Finset.sum_le_sum fun v _ => (expCov_box d j hj v).1
+  have hr_hi : ∑ v, expCov d j v ≤ ((2 * d + 2 : ℕ) : ℚ) * (13 / 16) := by
+    calc ∑ v, expCov d j v ≤ ∑ _v : Fin (2 * d + 2), (13 / 16 : ℚ) :=
+          Finset.sum_le_sum fun v _ => (expCov_box d j hj v).2
+      _ = ((2 * d + 2 : ℕ) : ℚ) * (13 / 16) := by simp
+  obtain ⟨lam, hlam_bne⟩ := hbne.exists_isLambdaBNE (by linarith)
+  -- Step 2: Prove lam = 1 via Theorem 1 (lambda_monotonicity)!
+  have href_bne : IsLambdaBNE (expGame d) 1 (expCov d j) (expAtk d j) := expGame_exact_BNE d j hj
+  have hlam_eq_one : lam = 1 := by
+    by_contra hne_lam
+    rcases lt_or_gt_of_ne hne_lam with hlt | hgt
+    · have hge : ∀ v, expCov d j v ≤ c v := lambda_monotonicity (expGame d) hlam_bne href_bne hlt
+      have heq_c : ∀ v, c v = expCov d j v := by
+        intro v
+        by_contra hne
+        have hstrict : expCov d j v < c v := lt_of_le_of_ne (hge v) (Ne.symm hne)
+        have hsum_lt : ∑ u, expCov d j u < ∑ u, c u :=
+          Finset.sum_lt_sum (fun u _ => hge u) ⟨v, Finset.mem_univ v, hstrict⟩
+        linarith [hbne.hc_sum]
+      have hall_mass : ∀ v, atkMass (expGame d) x v = lam * (1 / (expGame d).w v) := by
+        intro v
+        have ⟨hc0, hc1⟩ := expCov_bounds d j hj v
+        rw [← heq_c v] at hc0 hc1
+        have hdg : defGain (expGame d) x v = lam :=
+          le_antisymm (hlam_bne.hdef_hi v hc1) (hlam_bne.hdef_lo v hc0)
+        unfold defGain at hdg
+        have hw_ne : (expGame d).w v ≠ 0 := ne_of_gt ((expGame d).hw v)
+        field_simp; linarith
+      have hsum1 := atkMass_sum_eq_one (expGame d) hbne.hx_sum
+      simp_rw [hall_mass] at hsum1
+      rw [← Finset.mul_sum, expGame_inv_w_sum d, mul_one] at hsum1
+      linarith
+    · have hle : ∀ v, c v ≤ expCov d j v := lambda_monotonicity (expGame d) href_bne hlam_bne hgt
+      have heq_c : ∀ v, c v = expCov d j v := by
+        intro v
+        by_contra hne
+        have hstrict : c v < expCov d j v := lt_of_le_of_ne (hle v) hne
+        have hsum_lt : ∑ u, c u < ∑ u, expCov d j u :=
+          Finset.sum_lt_sum (fun u _ => hle u) ⟨v, Finset.mem_univ v, hstrict⟩
+        linarith [hbne.hc_sum]
+      have hall_mass : ∀ v, atkMass (expGame d) x v = lam * (1 / (expGame d).w v) := by
+        intro v
+        have ⟨hc0, hc1⟩ := expCov_bounds d j hj v
+        rw [← heq_c v] at hc0 hc1
+        have hdg : defGain (expGame d) x v = lam :=
+          le_antisymm (hlam_bne.hdef_hi v hc1) (hlam_bne.hdef_lo v hc0)
+        unfold defGain at hdg
+        have hw_ne : (expGame d).w v ≠ 0 := ne_of_gt ((expGame d).hw v)
+        field_simp; linarith
+      have hsum1 := atkMass_sum_eq_one (expGame d) hbne.hx_sum
+      simp_rw [hall_mass] at hsum1
+      rw [← Finset.mul_sum, expGame_inv_w_sum d, mul_one] at hsum1
+      linarith
+  subst hlam_eq_one
+  -- Step 3: Universal diameter bound: ∀ u t, c u - c t ≤ expEps d * (6 * expD d)
+  have ha_le : ∀ θ u, (expGame d).a θ u ≤ 10 + expEps d * ((2 ^ d : ℕ) : ℚ) := by
+    intro θ u
+    dsimp [expGame]
+    split_ifs with h1
+    · have : (0 : ℚ) ≤ expEps d * ((2 ^ d : ℕ) : ℚ) := by positivity
+      linarith
+    · have : (0 : ℚ) ≤ expEps d * (dCost d ⟨θ.val, h1⟩ : ℚ) := by positivity
+      have : (0 : ℚ) ≤ expEps d * ((2 ^ d : ℕ) : ℚ) := by positivity
+      linarith
+    · have : (0 : ℚ) ≤ expEps d * ((2 ^ (d + 4) : ℕ) : ℚ) := by positivity
+      have : (0 : ℚ) ≤ expEps d * ((2 ^ d : ℕ) : ℚ) := by positivity
+      linarith
+    · have : (0 : ℚ) ≤ expEps d * ((2 ^ d : ℕ) : ℚ) := by positivity
+      linarith
+    · exact le_rfl
+    · have : (0 : ℚ) ≤ expEps d * ((2 ^ (d + 4) : ℕ) : ℚ) := by positivity
+      have : (0 : ℚ) ≤ expEps d * ((2 ^ d : ℕ) : ℚ) := by positivity
+      linarith
+  have ha_ge : ∀ θ t, 10 - expEps d * ((2 ^ (d + 4) : ℕ) : ℚ) ≤ (expGame d).a θ t := by
+    intro θ t
+    dsimp [expGame]
+    split_ifs with h1
+    · have : (0 : ℚ) ≤ expEps d * ((2 ^ (d + 4) : ℕ) : ℚ) := by positivity
+      linarith
+    · have hcle : (dCost d ⟨θ.val, h1⟩ : ℚ) ≤ ((2 ^ (d + 4) : ℕ) : ℚ) := by
+        have h1' : dCost d ⟨θ.val, h1⟩ ≤ 2 ^ d := dEdge_cost_le d ⟨θ.val, h1⟩
+        have h2' : 2 ^ d ≤ 2 ^ (d + 4) := Nat.pow_le_pow_right (by norm_num) (by omega)
+        exact_mod_cast le_trans h1' h2'
+      nlinarith
+    · exact le_rfl
+    · have : (0 : ℚ) ≤ expEps d * ((2 ^ (d + 4) : ℕ) : ℚ) := by positivity
+      linarith
+    · have : (0 : ℚ) ≤ expEps d * ((2 ^ (d + 4) : ℕ) : ℚ) := by positivity
+      have : (0 : ℚ) ≤ expEps d * ((2 ^ d : ℕ) : ℚ) := by positivity
+      linarith
+    · exact le_rfl
+  have hb_ge : ∀ θ u, 1 ≤ (expGame d).b θ u := by
+    intro θ u; dsimp [expGame]; split_ifs
+    · have : 0 ≤ expEps d * expD d := by positivity
+      linarith
+    · exact le_rfl
+  have hb_le : ∀ θ t, (expGame d).b θ t ≤ 1 + expEps d * expD d := by
+    intro θ t; dsimp [expGame]; split_ifs
+    · exact le_rfl
+    · have : 0 ≤ expEps d * expD d := by positivity
+      linarith
+  have hdiam : ∀ u t : Fin (2 * d + 2), c u - c t ≤ expEps d * (6 * expD d) := by
+    intro u t
+    by_cases hcu : c u = 0
+    · have hct : 0 ≤ c t := hbne.hc_nonneg t
+      have hrhs : 0 ≤ expEps d * (6 * expD d) := by positivity
+      linarith
+    · have hcu_pos : 0 < c u := lt_of_le_of_ne (hbne.hc_nonneg u) (Ne.symm hcu)
+      have hdg : 1 ≤ defGain (expGame d) x u := hlam_bne.hdef_lo u hcu_pos
+      have hmass_pos : 0 < atkMass (expGame d) x u := by
+        unfold defGain at hdg
+        by_contra hle; push Not at hle
+        have : (expGame d).w u * atkMass (expGame d) x u ≤ 0 :=
+          mul_nonpos_of_nonneg_of_nonpos (le_of_lt ((expGame d).hw u)) hle
+        linarith
+      have hex_θ : ∃ θ : Fin (4 * d + 2), 0 < x θ u := by
+        by_contra hall; push Not at hall
+        have h0 : atkMass (expGame d) x u ≤ 0 :=
+          Finset.sum_nonpos fun θ _ =>
+            mul_nonpos_of_nonneg_of_nonpos (le_of_lt ((expGame d).hp θ)) (hall θ)
+        linarith
+      obtain ⟨θ, hxθ⟩ := hex_θ
+      have hbr := hbne.hatk_br θ u t hxθ
+      unfold atkUtil at hbr
+      have h1 : (expGame d).a θ u - (expGame d).b θ u * c u ≤
+          10 + expEps d * ((2 ^ d : ℕ) : ℚ) - c u := by
+        have := ha_le θ u
+        have := mul_le_mul_of_nonneg_right (hb_ge θ u) (hbne.hc_nonneg u)
+        linarith
+      have h2 : 10 - expEps d * ((2 ^ (d + 4) : ℕ) : ℚ) - (c t + expEps d * expD d) ≤
+          (expGame d).a θ t - (expGame d).b θ t * c t := by
+        have := ha_ge θ t
+        have hbt : (expGame d).b θ t * c t ≤ (1 + expEps d * expD d) * c t :=
+          mul_le_mul_of_nonneg_right (hb_le θ t) (hbne.hc_nonneg t)
+        have hct1 : expEps d * expD d * c t ≤ expEps d * expD d :=
+          mul_le_of_le_one_right (by positivity) (hbne.hc_le_one t)
+        have hdist : (1 + expEps d * expD d) * c t = c t + expEps d * expD d * c t := by ring
+        linarith
+      have hpow_bound : ((2 ^ (d + 4) : ℕ) : ℚ) + ((2 ^ d : ℕ) : ℚ) + expD d ≤ 6 * expD d := by
+        push_cast
+        have h4 : (2 : ℚ) ^ (d + 4) = 4 * expD d := by rw [hD_eq]; ring
+        have h1' : (2 : ℚ) ^ d ≤ expD d := by linarith
+        linarith
+      nlinarith
+  -- Step 4: Every c v ∈ (0, 1), atkMass x v = atkMass (expAtk d j) v, and |c T - expCov T| ≤ 12*eps*D!
+  have heps6D : expEps d * (6 * expD d) ≤ 1 / 32 := by
+    unfold expEps
+    have hD_ne : expD d ≠ 0 := ne_of_gt hD_pos
+    have hm_ge : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) := by
+      have : 2 ≤ 2 * d + 2 := by omega
+      exact_mod_cast this
+    have h2d_ge : (1 : ℚ) ≤ ((2 ^ d : ℕ) : ℚ) := by exact_mod_cast Nat.one_le_two_pow
+    have hD_ge : (4 : ℚ) ≤ expD d := by
+      have : (1 : ℚ) ≤ (2 ^ d : ℚ) := one_le_pow₀ (by norm_num)
+      linarith
+    have hrew : 1 / (32 * ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d * expD d) *
+        (6 * expD d) = 6 / (32 * ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d) := by
+      field_simp
+    rw [hrew, div_le_div_iff₀ (by positivity) (by norm_num)]
+    have hprod : (8 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d := by
+      have h12 : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) := by nlinarith
+      nlinarith
+    linarith
+  have hc_avg_bound : ∀ u : Fin (2 * d + 2),
+      ((2 * d + 2 : ℕ) : ℚ) * c u - ∑ v, expCov d j v ≤
+        ((2 * d + 2 : ℕ) : ℚ) * (expEps d * (6 * expD d)) ∧
+      ∑ v, expCov d j v - ((2 * d + 2 : ℕ) : ℚ) * c u ≤
+        ((2 * d + 2 : ℕ) : ℚ) * (expEps d * (6 * expD d)) := by
+    intro u
+    constructor
+    · have hsum : ∑ t : Fin (2 * d + 2), (c u - c t) ≤
+          ∑ _t : Fin (2 * d + 2), (expEps d * (6 * expD d)) :=
+        Finset.sum_le_sum fun t _ => hdiam u t
+      rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin, nsmul_eq_mul,
+        Finset.sum_const, Finset.card_fin, nsmul_eq_mul, hbne.hc_sum] at hsum
+      exact hsum
+    · have hsum : ∑ t : Fin (2 * d + 2), (c t - c u) ≤
+          ∑ _t : Fin (2 * d + 2), (expEps d * (6 * expD d)) :=
+        Finset.sum_le_sum fun t _ => hdiam t u
+      rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin, nsmul_eq_mul,
+        Finset.sum_const, Finset.card_fin, nsmul_eq_mul, hbne.hc_sum] at hsum
+      exact hsum
+  have hc_interior : ∀ u : Fin (2 * d + 2), 0 < c u ∧ c u < 1 := by
+    intro u
+    have ⟨hhi, hlo⟩ := hc_avg_bound u
+    constructor <;> nlinarith
+  have hmass_eq : ∀ v : Fin (2 * d + 2),
+      atkMass (expGame d) x v = atkMass (expGame d) (expAtk d j) v := by
+    intro v
+    have ⟨hc0, hc1⟩ := hc_interior v
+    have hdg_x : defGain (expGame d) x v = 1 :=
+      le_antisymm (hlam_bne.hdef_hi v hc1) (hlam_bne.hdef_lo v hc0)
+    have hdg_ref : defGain (expGame d) (expAtk d j) v = 1 := expGame_defGain_eq_one d j hj v
+    unfold defGain at hdg_x hdg_ref
+    exact mul_left_cancel₀ (ne_of_gt ((expGame d).hw v)) (hdg_x.trans hdg_ref.symm)
+  -- Bound |c T_d - expCov d j T_d| ≤ 12 * eps * D
+  let tSink : Fin (2 * d + 2) := ⟨2 * d + 1, by omega⟩
+  have hcov_diam : ∀ u t : Fin (2 * d + 2),
+      expCov d j u - expCov d j t ≤ expEps d * (6 * expD d) := by
+    intro u t
+    unfold expCov
+    have hpu : (0 : ℚ) ≤ (dPot d j u : ℚ) := Nat.cast_nonneg _
+    have hpt : (dPot d j t : ℚ) ≤ (2 * j : ℚ) := by exact_mod_cast dPot_le d j hj t
+    have h2j : (2 * j : ℚ) ≤ expD d := by
+      have : (j : ℚ) ≤ (2 ^ d : ℚ) := by exact_mod_cast hj
+      linarith
+    nlinarith
+  have href_avg :
+      ((2 * d + 2 : ℕ) : ℚ) * expCov d j tSink - ∑ v, expCov d j v ≤
+        ((2 * d + 2 : ℕ) : ℚ) * (expEps d * (6 * expD d)) ∧
+      ∑ v, expCov d j v - ((2 * d + 2 : ℕ) : ℚ) * expCov d j tSink ≤
+        ((2 * d + 2 : ℕ) : ℚ) * (expEps d * (6 * expD d)) := by
+    constructor
+    · have hsum : ∑ t : Fin (2 * d + 2), (expCov d j tSink - expCov d j t) ≤
+          ∑ _t : Fin (2 * d + 2), (expEps d * (6 * expD d)) :=
+        Finset.sum_le_sum fun t _ => hcov_diam tSink t
+      rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin, nsmul_eq_mul,
+        Finset.sum_const, Finset.card_fin, nsmul_eq_mul] at hsum
+      exact hsum
+    · have hsum : ∑ t : Fin (2 * d + 2), (expCov d j t - expCov d j tSink) ≤
+          ∑ _t : Fin (2 * d + 2), (expEps d * (6 * expD d)) :=
+        Finset.sum_le_sum fun t _ => hcov_diam t tSink
+      rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin, nsmul_eq_mul,
+        Finset.sum_const, Finset.card_fin, nsmul_eq_mul] at hsum
+      exact hsum
+  have hcT_diff : |c tSink - expCov d j tSink| ≤ expEps d * (12 * expD d) := by
+    have ⟨h1, h2⟩ := hc_avg_bound tSink
+    have ⟨h3, h4⟩ := href_avg
+    rw [abs_le]
+    constructor <;> nlinarith
+  -- Step 5: Exact zero-error duality inequality!
+  let Sgap : ℚ := ∑ θ : Fin (4 * d + 2),
+      (expGame d).p θ * ∑ t : Fin (2 * d + 2),
+        (expAtk d j θ t - x θ t) * atkUtil (expGame d) (expCov d j) θ t
+  -- 5(a) Upper bound: Sgap ≤ p(byp) * eps * D * |c T_d - expCov T_d|
+  have hS_upper : Sgap ≤
+      (expGame d).p ⟨4 * d + 1, by omega⟩ * (expEps d * expD d * (expEps d * (12 * expD d))) := by
+    have hsplit_util : ∀ θ t,
+        atkUtil (expGame d) (expCov d j) θ t =
+        atkUtil (expGame d) c θ t + (c t - expCov d j t) +
+          (if θ.val = 4 * d + 1 ∧ t.val = 2 * d + 1 then
+            expEps d * expD d * (c t - expCov d j t) else 0) := by
+      intro θ t
+      unfold atkUtil
+      dsimp [expGame]
+      split_ifs <;> ring
+    have hbr_nonpos : ∑ θ : Fin (4 * d + 2), (expGame d).p θ * ∑ t : Fin (2 * d + 2),
+        (expAtk d j θ t - x θ t) * atkUtil (expGame d) c θ t ≤ 0 := by
+      refine Finset.sum_nonpos fun θ _ => mul_nonpos_of_nonneg_of_nonpos (le_of_lt ((expGame d).hp θ)) ?_
+      have hle := atkBR_sum_le (expGame d) hbne.hx_nonneg hbne.hx_sum
+        href_bne.hx_nonneg href_bne.hx_sum hbne.hatk_br θ
+      have hsub : ∑ t, (expAtk d j θ t - x θ t) * atkUtil (expGame d) c θ t =
+          (∑ t, expAtk d j θ t * atkUtil (expGame d) c θ t) -
+          (∑ t, x θ t * atkUtil (expGame d) c θ t) := by
+        rw [← Finset.sum_sub_distrib]; refine Finset.sum_congr rfl fun t _ => by ring
+      linarith
+    have hcancel_zero : ∑ θ : Fin (4 * d + 2), (expGame d).p θ * ∑ t : Fin (2 * d + 2),
+        (expAtk d j θ t - x θ t) * (c t - expCov d j t) = 0 := by
+      trans ∑ t : Fin (2 * d + 2),
+          (atkMass (expGame d) (expAtk d j) t - atkMass (expGame d) x t) * (c t - expCov d j t)
+      · have h1 : ∀ θ : Fin (4 * d + 2),
+            (expGame d).p θ * ∑ t : Fin (2 * d + 2),
+              (expAtk d j θ t - x θ t) * (c t - expCov d j t) =
+            ∑ t : Fin (2 * d + 2),
+              ((expGame d).p θ * expAtk d j θ t - (expGame d).p θ * x θ t) * (c t - expCov d j t) := by
+          intro θ; rw [Finset.mul_sum]; refine Finset.sum_congr rfl fun t _ => by ring
+        simp_rw [h1]
+        rw [Finset.sum_comm]
+        refine Finset.sum_congr rfl fun t _ => ?_
+        unfold atkMass
+        rw [← Finset.sum_sub_distrib, ← Finset.sum_mul]
+      · refine Finset.sum_eq_zero fun t _ => ?_
+        rw [hmass_eq t, sub_self, zero_mul]
+    let θByp : Fin (4 * d + 2) := ⟨4 * d + 1, by omega⟩
+    have hbyp_only : ∑ θ : Fin (4 * d + 2), (expGame d).p θ * ∑ t : Fin (2 * d + 2),
+        (expAtk d j θ t - x θ t) *
+          (if θ.val = 4 * d + 1 ∧ t.val = 2 * d + 1 then
+            expEps d * expD d * (c t - expCov d j t) else 0) =
+        (expGame d).p θByp * (expAtk d j θByp tSink - x θByp tSink) *
+          (expEps d * expD d * (c tSink - expCov d j tSink)) := by
+      rw [Finset.sum_eq_single θByp]
+      · rw [Finset.sum_eq_single tSink]
+        · simp only [θByp, tSink, and_self, ↓reduceIte]; ring
+        · intro t _ hne_t
+          have hv : t.val ≠ 2 * d + 1 := fun h => hne_t (Fin.ext h)
+          simp [hv]
+        · intro h; exact absurd (Finset.mem_univ _) h
+      · intro θ _ hne_θ
+        have hv : θ.val ≠ 4 * d + 1 := fun h => hne_θ (Fin.ext h)
+        simp [hv]
+      · intro h; exact absurd (Finset.mem_univ _) h
+    have hS_eq : Sgap =
+        (∑ θ, (expGame d).p θ * ∑ t, (expAtk d j θ t - x θ t) * atkUtil (expGame d) c θ t) +
+        (∑ θ, (expGame d).p θ * ∑ t, (expAtk d j θ t - x θ t) * (c t - expCov d j t)) +
+        (∑ θ, (expGame d).p θ * ∑ t, (expAtk d j θ t - x θ t) *
+          (if θ.val = 4 * d + 1 ∧ t.val = 2 * d + 1 then
+            expEps d * expD d * (c t - expCov d j t) else 0)) := by
+      unfold Sgap
+      simp_rw [hsplit_util]
+      rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+      refine Finset.sum_congr rfl fun θ _ => ?_
+      rw [← mul_add, ← mul_add, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+      congr 1; refine Finset.sum_congr rfl fun t _ => by ring
+    rw [hS_eq, hcancel_zero, hbyp_only]
+    have hxdiff_abs : |expAtk d j θByp tSink - x θByp tSink| ≤ 1 := by
+      have h1 : 0 ≤ expAtk d j θByp tSink := href_bne.hx_nonneg θByp tSink
+      have h2 : expAtk d j θByp tSink ≤ 1 := by
+        calc expAtk d j θByp tSink ≤ ∑ t, expAtk d j θByp t :=
+              Finset.single_le_sum (fun t _ => href_bne.hx_nonneg θByp t) (Finset.mem_univ _)
+          _ = 1 := href_bne.hx_sum θByp
+      have h3 : 0 ≤ x θByp tSink := hbne.hx_nonneg θByp tSink
+      have h4 : x θByp tSink ≤ 1 := by
+        calc x θByp tSink ≤ ∑ t, x θByp t :=
+              Finset.single_le_sum (fun t _ => hbne.hx_nonneg θByp t) (Finset.mem_univ _)
+          _ = 1 := hbne.hx_sum θByp
+      rw [abs_le]; constructor <;> linarith
+    have hprod_le : (expAtk d j θByp tSink - x θByp tSink) *
+        (expEps d * expD d * (c tSink - expCov d j tSink)) ≤
+        expEps d * expD d * (expEps d * (12 * expD d)) := by
+      calc (expAtk d j θByp tSink - x θByp tSink) *
+            (expEps d * expD d * (c tSink - expCov d j tSink))
+          ≤ |(expAtk d j θByp tSink - x θByp tSink) *
+              (expEps d * expD d * (c tSink - expCov d j tSink))| := le_abs_self _
+        _ = |expAtk d j θByp tSink - x θByp tSink| *
+            (|expEps d * expD d| * |c tSink - expCov d j tSink|) := by rw [abs_mul, abs_mul]
+        _ ≤ 1 * (expEps d * expD d * (expEps d * (12 * expD d))) := by
+            rw [abs_of_pos (mul_pos heps_pos hD_pos)]
+            refine mul_le_mul hxdiff_abs
+              (mul_le_mul_of_nonneg_left hcT_diff (le_of_lt (mul_pos heps_pos hD_pos)))
+              (by positivity) (by norm_num)
+        _ = expEps d * expD d * (expEps d * (12 * expD d)) := one_mul _
+    have hp_pos := (expGame d).hp θByp
+    nlinarith
+  -- 5(b) Lower bound: Sgap ≥ p(0) * eps * |x 0 1 - (j % 2)|
+  let θ0 : Fin (4 * d + 2) := ⟨0, by omega⟩
+  let v0 : Fin (2 * d + 2) := ⟨0, by omega⟩
+  let v1 : Fin (2 * d + 2) := ⟨1, by omega⟩
+  have hS_lower : (expGame d).p θ0 * (expEps d * |x θ0 v1 - (if j % 2 = 0 then (0 : ℚ) else 1)|) ≤ Sgap := by
+    have hnn_each : ∀ θ : Fin (4 * d + 2),
+        0 ≤ (expGame d).p θ * ∑ t : Fin (2 * d + 2),
+          (expAtk d j θ t - x θ t) * atkUtil (expGame d) (expCov d j) θ t := by
+      intro θ
+      refine mul_nonneg (le_of_lt ((expGame d).hp θ)) ?_
+      have hle := atkBR_sum_le (expGame d) href_bne.hx_nonneg href_bne.hx_sum
+        hbne.hx_nonneg hbne.hx_sum href_bne.hatk_br θ
+      have hsub : ∑ t, (expAtk d j θ t - x θ t) * atkUtil (expGame d) (expCov d j) θ t =
+          (∑ t, expAtk d j θ t * atkUtil (expGame d) (expCov d j) θ t) -
+          (∑ t, x θ t * atkUtil (expGame d) (expCov d j) θ t) := by
+        rw [← Finset.sum_sub_distrib]; refine Finset.sum_congr rfl fun t _ => by ring
+      linarith
+    have hle_S : (expGame d).p θ0 * ∑ t : Fin (2 * d + 2),
+        (expAtk d j θ0 t - x θ0 t) * atkUtil (expGame d) (expCov d j) θ0 t ≤ Sgap :=
+      Finset.single_le_sum (fun θ _ => hnn_each θ) (Finset.mem_univ θ0)
+    -- Compute exact utility gaps on θ0 = base edge (0 → 1, cost 1)
+    have hb0 : ∀ t : Fin (2 * d + 2), (expGame d).b θ0 t = 1 := fun t =>
+      expGame_single_perturbed_slope d θ0 t (by intro ⟨h, _⟩; simp [θ0] at h)
+    have hU0 : atkUtil (expGame d) (expCov d j) θ0 v0 =
+        10 - expTau d j + expEps d * (dPot d j v0 : ℚ) := by
+      unfold atkUtil expCov; rw [hb0 v0]; dsimp [expGame]
+      simp [θ0, v0, dSrc_zero d]; ring
+    have hU1 : atkUtil (expGame d) (expCov d j) θ0 v1 =
+        10 - expTau d j + expEps d * ((dPot d j v1 : ℚ) - 1) := by
+      unfold atkUtil expCov; rw [hb0 v1]; dsimp [expGame]
+      simp [θ0, v1, dSrc_zero d, dDst_zero d, dCost_zero d]; ring
+    have hUother : ∀ t : Fin (2 * d + 2), t ≠ v0 → t ≠ v1 →
+        atkUtil (expGame d) (expCov d j) θ0 t ≤
+        10 - expTau d j + expEps d * ((dPot d j v0 : ℚ) - 1) := by
+      intro t ht0 ht1
+      have htv0 : t.val ≠ 0 := fun h => ht0 (Fin.ext h)
+      have htv1 : t.val ≠ 1 := fun h => ht1 (Fin.ext h)
+      unfold atkUtil expCov; rw [hb0 t]; dsimp [expGame]
+      simp [θ0, dSrc_zero d, dDst_zero d, htv0, htv1]
+      have hpt : (dPot d j t : ℚ) ≤ (2 ^ (d + 1) : ℚ) := by
+        have h1 : dPot d j t ≤ 2 * j := dPot_le d j hj t
+        have h2 : 2 * j ≤ 2 ^ (d + 1) := by rw [pow_succ]; omega
+        exact_mod_cast le_trans h1 h2
+      have hbig : (2 ^ (d + 1) : ℚ) + 1 ≤ (2 : ℚ) ^ (d + 4) := by
+        have : (1 : ℚ) ≤ (2 ^ d : ℚ) := one_le_pow₀ (by norm_num)
+        have : (2 : ℚ) ^ (d + 1) = 2 * 2 ^ d := by ring
+        have : (2 : ℚ) ^ (d + 4) = 16 * 2 ^ d := by ring
+        linarith
+      have hp0_nn : (0 : ℚ) ≤ (dPot d j v0 : ℚ) := Nat.cast_nonneg _
+      nlinarith
+    have hdiff_pot := dPot_base_diff d j hj
+    have hfl0 := expGame_base_type_flips d j hj
+    have hgap_θ0 : expEps d * |x θ0 v1 - (if j % 2 = 0 then (0 : ℚ) else 1)| ≤
+        ∑ t : Fin (2 * d + 2), (expAtk d j θ0 t - x θ0 t) * atkUtil (expGame d) (expCov d j) θ0 t := by
+      by_cases heven : j % 2 = 0
+      · simp only [heven, ↓reduceIte, sub_zero, abs_of_nonneg (hbne.hx_nonneg θ0 v1)]
+        have hpot_eq : (dPot d j v1 : ℚ) = (dPot d j v0 : ℚ) := by
+          exact_mod_cast (by simpa [heven, v0, v1] using hdiff_pot)
+        have hatk0 : expAtk d j θ0 v0 = 1 := by
+          have hfl_p : dFlow d j 0 = 0 := by
+            have := dFlow_base_parity d j hj
+            rw [heven] at this; exact this
+          unfold expAtk
+          simp [θ0, v0, dSrc_zero d, dCap_zero d, hfl_p]
+        have hsum_ref : ∑ t, expAtk d j θ0 t * atkUtil (expGame d) (expCov d j) θ0 t =
+            atkUtil (expGame d) (expCov d j) θ0 v0 := by
+          rw [Finset.sum_eq_single v0]
+          · rw [hatk0, one_mul]
+          · intro t _ hne_t
+            have h0 : expAtk d j θ0 t = 0 := by
+              have hle_sum : expAtk d j θ0 v0 + expAtk d j θ0 t ≤ ∑ s, expAtk d j θ0 s :=
+                Finset.add_le_sum (fun s _ => href_bne.hx_nonneg θ0 s)
+                  (Finset.mem_univ v0) (Finset.mem_univ t) (Ne.symm hne_t)
+              have hnn := href_bne.hx_nonneg θ0 t
+              linarith [href_bne.hx_sum θ0]
+            rw [h0, zero_mul]
+          · intro h; exact absurd (Finset.mem_univ _) h
+        have hsum_x_ub : ∑ t, x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t ≤
+            atkUtil (expGame d) (expCov d j) θ0 v0 - expEps d * x θ0 v1 := by
+          have hterm_le : ∀ t : Fin (2 * d + 2),
+              x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t ≤
+              x θ0 t * atkUtil (expGame d) (expCov d j) θ0 v0 -
+                (if t = v1 then expEps d * x θ0 v1 else 0) := by
+            intro t
+            by_cases ht1 : t = v1
+            · subst ht1; simp only [↓reduceIte]; rw [hU0, hU1, hpot_eq]; ring_nf; exact le_rfl
+            · simp only [ht1, ↓reduceIte, sub_zero]
+              by_cases ht0 : t = v0
+              · subst ht0; exact le_rfl
+              · have := hUother t ht0 ht1
+                have hle_u : atkUtil (expGame d) (expCov d j) θ0 t ≤
+                    atkUtil (expGame d) (expCov d j) θ0 v0 := by rw [hU0]; linarith
+                exact mul_le_mul_of_nonneg_left hle_u (hbne.hx_nonneg θ0 t)
+          calc ∑ t, x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t
+              ≤ ∑ t, (x θ0 t * atkUtil (expGame d) (expCov d j) θ0 v0 -
+                  (if t = v1 then expEps d * x θ0 v1 else 0)) :=
+                Finset.sum_le_sum fun t _ => hterm_le t
+            _ = (∑ t, x θ0 t) * atkUtil (expGame d) (expCov d j) θ0 v0 - expEps d * x θ0 v1 := by
+                rw [Finset.sum_sub_distrib, ← Finset.sum_mul, Finset.sum_ite_eq']
+                simp
+            _ = atkUtil (expGame d) (expCov d j) θ0 v0 - expEps d * x θ0 v1 := by
+                rw [hbne.hx_sum θ0, one_mul]
+        have hsub : ∑ t, (expAtk d j θ0 t - x θ0 t) * atkUtil (expGame d) (expCov d j) θ0 t =
+            (∑ t, expAtk d j θ0 t * atkUtil (expGame d) (expCov d j) θ0 t) -
+            (∑ t, x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t) := by
+          rw [← Finset.sum_sub_distrib]; refine Finset.sum_congr rfl fun t _ => by ring
+        linarith
+      · simp only [heven, ↓reduceIte]
+        have hx1_le : x θ0 v1 ≤ 1 := by
+          calc x θ0 v1 ≤ ∑ t, x θ0 t :=
+                Finset.single_le_sum (fun t _ => hbne.hx_nonneg θ0 t) (Finset.mem_univ _)
+            _ = 1 := hbne.hx_sum θ0
+        rw [abs_of_nonpos (by linarith)]
+        have hpot_eq : (dPot d j v1 : ℚ) = (dPot d j v0 : ℚ) + 2 := by
+          exact_mod_cast (by simpa [heven, v0, v1] using hdiff_pot)
+        have hatk1 : expAtk d j θ0 v1 = 1 := by simpa [θ0, v1, heven] using hfl0
+        have hsum_ref : ∑ t, expAtk d j θ0 t * atkUtil (expGame d) (expCov d j) θ0 t =
+            atkUtil (expGame d) (expCov d j) θ0 v1 := by
+          rw [Finset.sum_eq_single v1]
+          · rw [hatk1, one_mul]
+          · intro t _ hne_t
+            have h0 : expAtk d j θ0 t = 0 := by
+              have hle_sum : expAtk d j θ0 v1 + expAtk d j θ0 t ≤ ∑ s, expAtk d j θ0 s :=
+                Finset.add_le_sum (fun s _ => href_bne.hx_nonneg θ0 s)
+                  (Finset.mem_univ v1) (Finset.mem_univ t) (Ne.symm hne_t)
+              have hnn := href_bne.hx_nonneg θ0 t
+              linarith [href_bne.hx_sum θ0]
+            rw [h0, zero_mul]
+          · intro h; exact absurd (Finset.mem_univ _) h
+        have hsum_x_ub : ∑ t, x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t ≤
+            atkUtil (expGame d) (expCov d j) θ0 v1 - expEps d * (1 - x θ0 v1) := by
+          have hterm_le : ∀ t : Fin (2 * d + 2),
+              x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t ≤
+              x θ0 t * atkUtil (expGame d) (expCov d j) θ0 v1 -
+                (if t = v1 then 0 else expEps d * x θ0 t) := by
+            intro t
+            by_cases ht1 : t = v1
+            · subst ht1; simp
+            · simp only [ht1, ↓reduceIte]
+              have hle_u : atkUtil (expGame d) (expCov d j) θ0 t ≤
+                  atkUtil (expGame d) (expCov d j) θ0 v1 - expEps d := by
+                by_cases ht0 : t = v0
+                · subst ht0; rw [hU0, hU1, hpot_eq]; linarith
+                · have := hUother t ht0 ht1; rw [hU1, hpot_eq]; linarith
+              have := mul_le_mul_of_nonneg_left hle_u (hbne.hx_nonneg θ0 t)
+              linarith
+          have hsum_ne : ∑ t : Fin (2 * d + 2), (if t = v1 then (0 : ℚ) else expEps d * x θ0 t) =
+              expEps d * (1 - x θ0 v1) := by
+            have h1 : ∑ t : Fin (2 * d + 2), (if t = v1 then (0 : ℚ) else expEps d * x θ0 t) +
+                expEps d * x θ0 v1 = ∑ t : Fin (2 * d + 2), expEps d * x θ0 t := by
+              rw [← Finset.add_sum_erase _ _ (Finset.mem_univ v1)]
+              rw [← Finset.add_sum_erase _ _ (Finset.mem_univ v1)]
+              simp only [↓reduceIte, zero_add]
+              rw [add_comm]
+              congr 1
+              refine Finset.sum_congr rfl fun t ht => ?_
+              simp [(Finset.mem_erase.mp ht).1]
+            rw [← Finset.mul_sum, hbne.hx_sum θ0, mul_one] at h1
+            linarith
+          calc ∑ t, x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t
+              ≤ ∑ t, (x θ0 t * atkUtil (expGame d) (expCov d j) θ0 v1 -
+                  (if t = v1 then 0 else expEps d * x θ0 t)) :=
+                Finset.sum_le_sum fun t _ => hterm_le t
+            _ = (∑ t, x θ0 t) * atkUtil (expGame d) (expCov d j) θ0 v1 -
+                  expEps d * (1 - x θ0 v1) := by
+                rw [Finset.sum_sub_distrib, ← Finset.sum_mul, hsum_ne]
+            _ = atkUtil (expGame d) (expCov d j) θ0 v1 - expEps d * (1 - x θ0 v1) := by
+                rw [hbne.hx_sum θ0, one_mul]
+        have hsub : ∑ t, (expAtk d j θ0 t - x θ0 t) * atkUtil (expGame d) (expCov d j) θ0 t =
+            (∑ t, expAtk d j θ0 t * atkUtil (expGame d) (expCov d j) θ0 t) -
+            (∑ t, x θ0 t * atkUtil (expGame d) (expCov d j) θ0 t) := by
+          rw [← Finset.sum_sub_distrib]; refine Finset.sum_congr rfl fun t _ => by ring
+        linarith
+    exact le_trans (mul_le_mul_of_nonneg_left hgap_θ0 (le_of_lt ((expGame d).hp θ0))) hle_S
+  -- Step 6: Combine lower & upper bounds and cancel p(0) * eps > 0!
+  have hp_ratio : (expGame d).p ⟨4 * d + 1, by omega⟩ =
+      ((2 ^ d : ℕ) : ℚ) * (expGame d).p θ0 := by
+    dsimp [expGame, θ0, expRawP]
+    simp only [lt_self_iff_false, ↓reduceDIte, dCap_zero d, Nat.cast_one]
+    ring
+  have hcomb : (expGame d).p θ0 * (expEps d * |x θ0 v1 - (if j % 2 = 0 then (0 : ℚ) else 1)|) ≤
+      (expGame d).p θ0 * (expEps d * (((2 ^ d : ℕ) : ℚ) * (12 * expEps d * expD d * expD d))) := by
+    have hle := le_trans hS_lower hS_upper
+    rw [hp_ratio] at hle
+    linarith
+  have hpe_pos : 0 < (expGame d).p θ0 * expEps d := mul_pos ((expGame d).hp θ0) heps_pos
+  have hcancel : |x θ0 v1 - (if j % 2 = 0 then (0 : ℚ) else 1)| ≤
+      ((2 ^ d : ℕ) : ℚ) * (12 * expEps d * expD d * expD d) := by
+    nlinarith
+  have hfinal_ub : ((2 ^ d : ℕ) : ℚ) * (12 * expEps d * expD d * expD d) ≤ 1 / 4 := by
+    unfold expEps
+    have hD_ne : expD d ≠ 0 := ne_of_gt hD_pos
+    have hm_ne : ((2 * d + 2 : ℕ) : ℚ) ≠ 0 := ne_of_gt hm_pos
+    have h2d_ne : ((2 ^ d : ℕ) : ℚ) ≠ 0 := ne_of_gt h2d_pos
+    have hrew : ((2 ^ d : ℕ) : ℚ) *
+        (12 * (1 / (32 * ((2 * d + 2 : ℕ) : ℚ) * ((2 ^ d : ℕ) : ℚ) * expD d * expD d)) *
+          expD d * expD d) = 12 / (32 * ((2 * d + 2 : ℕ) : ℚ)) := by
+      field_simp
+    rw [hrew, div_le_div_iff₀ (by positivity) (by norm_num)]
+    have hm_ge : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) := by
+      have : 2 ≤ 2 * d + 2 := by omega
+      exact_mod_cast this
+    linarith
+  exact le_trans hcancel hfinal_ub
 
 /-! ## Section 5: Theorem 5 — M-Matrix `L₁`-Accretivity, Nonsingularity & `P_*(κ)` Obstruction -/
 
@@ -1251,6 +1940,121 @@ theorem logBarrier_convex_subgradient {c c₀ : ℝ}
   unfold logBarrier
   linarith
 
+/-- **Theorem 6 (Total Variation Lower Bound from Alternating Checkpoints)**:
+If a path `f : Fin (N + 1) → ℝ` alternates within tolerance `δ` of `0` (even indices) and `1`
+(odd indices), then its discrete total variation is at least `(1 - 2*δ) * N`. -/
+theorem central_path_TV_from_alternation (N : ℕ) (f : Fin (N + 1) → ℝ) (δ : ℝ)
+    (halt : ∀ j : Fin (N + 1), |f j - (if j.val % 2 = 0 then (0 : ℝ) else 1)| ≤ δ) :
+    (1 - 2 * δ) * (N : ℝ) ≤ ∑ j : Fin N, |f j.succ - f j.castSucc| := by
+  have hstep : ∀ j : Fin N, 1 - 2 * δ ≤ |f j.succ - f j.castSucc| := by
+    intro j
+    have h1 := halt j.castSucc
+    have h2 := halt j.succ
+    rw [abs_le] at h1 h2
+    have hmod : j.val % 2 = 0 ∨ j.val % 2 = 1 := Nat.mod_two_eq_zero_or_one j.val
+    rcases hmod with h0 | h1m
+    · have hsucc : j.succ.val % 2 = 1 := by simp [Fin.val_succ]; omega
+      simp only [Fin.val_castSucc, h0, ↓reduceIte, sub_zero] at h1
+      simp only [hsucc, show (1 : ℕ) ≠ 0 by omega, ↓reduceIte] at h2
+      have : 1 - 2 * δ ≤ f j.succ - f j.castSucc := by linarith
+      exact le_trans this (le_abs_self _)
+    · have hsucc : j.succ.val % 2 = 0 := by simp [Fin.val_succ]; omega
+      simp only [Fin.val_castSucc, h1m, show (1 : ℕ) ≠ 0 by omega, ↓reduceIte] at h1
+      simp only [hsucc, ↓reduceIte, sub_zero] at h2
+      have : 1 - 2 * δ ≤ -(f j.succ - f j.castSucc) := by linarith
+      exact le_trans this (neg_le_abs _)
+  calc (1 - 2 * δ) * (N : ℝ) = ∑ _j : Fin N, (1 - 2 * δ) := by simp; ring
+    _ ≤ ∑ j : Fin N, |f j.succ - f j.castSucc| := Finset.sum_le_sum fun j _ => hstep j
+
+/-- **Corollary 7.5 (Iteration Lower Bound for Neighborhood-Tracking Central-Path IPMs)**:
+Suppose an iterative algorithm produces `T + 1` iterates `z : Fin (T + 1) → ℝ` with per-step
+variation `|z(t+1) - z(t)| ≤ Δ` that pass within `1/4` of `N + 1` alternating `0/1` central-path
+checkpoints at nondecreasing step indices `τ 0 ≤ τ 1 ≤ ... ≤ τ N`. Then
+  `(N : ℝ) / 2 ≤ (T : ℝ) * Δ`.
+In particular, for `N = 2^d` and `Δ = O(1)`, the algorithm requires `T ≥ Ω(2^d) = 2^{Ω(m)}` steps! -/
+theorem ipm_iteration_lower_bound (N T : ℕ) (z : Fin (T + 1) → ℝ)
+    (τ : Fin (N + 1) → Fin (T + 1)) (hmono : Monotone τ)
+    (Δ : ℝ) (hstep : ∀ t : Fin T, |z t.succ - z t.castSucc| ≤ Δ)
+    (halt : ∀ j : Fin (N + 1), |z (τ j) - (if j.val % 2 = 0 then (0 : ℝ) else 1)| ≤ 1 / 4) :
+    (N : ℝ) / 2 ≤ (T : ℝ) * Δ := by
+  by_cases hN0 : N = 0
+  · subst hN0
+    by_cases hT0 : T = 0
+    · subst hT0; norm_num
+    · have hΔ_nn : 0 ≤ Δ := le_trans (abs_nonneg _) (hstep ⟨0, by omega⟩)
+      have hT_nn : (0 : ℝ) ≤ (T : ℝ) := Nat.cast_nonneg T
+      nlinarith
+  have hT_pos : 0 < T := by
+    by_contra hT0; push Not at hT0
+    have hTeq : T = 0 := by omega
+    subst hTeq
+    have htau_eq : ∀ j : Fin (N + 1), τ j = ⟨0, by omega⟩ := fun j => Fin.ext (by omega)
+    have h0 := halt ⟨0, by omega⟩; have h1 := halt ⟨1, by omega⟩
+    rw [htau_eq] at h0 h1
+    simp only [Nat.zero_mod, ↓reduceIte, sub_zero, show (1 : ℕ) % 2 ≠ 0 by omega] at h0 h1
+    rw [abs_le] at h0 h1; linarith
+  have hΔ_nn : 0 ≤ Δ := le_trans (abs_nonneg _) (hstep ⟨0, hT_pos⟩)
+  -- Helper: triangle inequality |z(b) - z(a)| ≤ (b - a) * Δ for a ≤ b
+  have htri : ∀ a b : Fin (T + 1), a.val ≤ b.val →
+      |z b - z a| ≤ ((b.val - a.val : ℕ) : ℝ) * Δ := by
+    intro a b hab
+    obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_le hab
+    have hsub : b.val - a.val = k := by omega
+    rw [hsub]
+    induction k generalizing b with
+    | zero =>
+      have : b = a := Fin.ext (by omega)
+      subst this; simp
+    | succ k ih =>
+      let b' : Fin (T + 1) := ⟨a.val + k, by omega⟩
+      have hb' : |z b' - z a| ≤ (k : ℝ) * Δ := ih b' (by simp [b']) rfl (by simp [b'])
+      let t_idx : Fin T := ⟨a.val + k, by omega⟩
+      have hlast : |z b - z b'| ≤ Δ := by
+        have h1 : t_idx.succ = b := Fin.ext (by simp [t_idx]; omega)
+        have h2 : t_idx.castSucc = b' := Fin.ext (by simp [t_idx, b'])
+        rw [← h1, ← h2]; exact hstep t_idx
+      have htri2 : |z b - z a| ≤ |z b - z b'| + |z b' - z a| := by
+        have : z b - z a = (z b - z b') + (z b' - z a) := by ring
+        rw [this]; exact abs_add_le _ _
+      push_cast
+      linarith
+  have hTV := central_path_TV_from_alternation N (fun j => z (τ j)) (1 / 4) halt
+  have hTV_ub : ∑ j : Fin N, |z (τ j.succ) - z (τ j.castSucc)| ≤
+      ∑ j : Fin N, (((τ j.succ).val - (τ j.castSucc).val : ℕ) : ℝ) * Δ := by
+    refine Finset.sum_le_sum fun j _ => htri (τ j.castSucc) (τ j.succ) ?_
+    exact hmono (Fin.le_iff_val_le_val.mpr (by simp))
+  have htelesc_nat : ∀ (M : ℕ) (σ : Fin (M + 1) → Fin (T + 1)), Monotone σ →
+      ∑ j : Fin M, ((σ j.succ).val - (σ j.castSucc).val) =
+        (σ ⟨M, by omega⟩).val - (σ ⟨0, by omega⟩).val := by
+    intro M
+    induction M with
+    | zero => intro σ _; simp
+    | succ n ih =>
+      intro σ hms
+      rw [Fin.sum_univ_castSucc]
+      have hih := ih (fun j => σ j.castSucc) (fun a b hab => hms hab)
+      have hle1 : (σ ⟨0, by omega⟩).val ≤ (σ ⟨n, by omega⟩).val :=
+        hms (Fin.le_iff_val_le_val.mpr (by simp))
+      have hle2 : (σ ⟨n, by omega⟩).val ≤ (σ ⟨n + 1, by omega⟩).val :=
+        hms (Fin.le_iff_val_le_val.mpr (by simp))
+      have heq_sum : ∑ i : Fin n, ((σ i.castSucc.succ).val - (σ i.castSucc.castSucc).val) =
+          (σ ⟨n, by omega⟩).val - (σ ⟨0, by omega⟩).val := hih
+      have hlast_eq : (σ (Fin.last n).succ).val - (σ (Fin.last n).castSucc).val =
+          (σ ⟨n + 1, by omega⟩).val - (σ ⟨n, by omega⟩).val := rfl
+      rw [heq_sum, hlast_eq]
+      omega
+  have hsum_ub : ∑ j : Fin N, (((τ j.succ).val - (τ j.castSucc).val : ℕ) : ℝ) * Δ ≤
+      (T : ℝ) * Δ := by
+    rw [← Finset.sum_mul]
+    have hnat_le : ∑ j : Fin N, ((τ j.succ).val - (τ j.castSucc).val) ≤ T := by
+      rw [htelesc_nat N τ hmono]
+      have hlt : (τ ⟨N, by omega⟩).val ≤ T := Nat.lt_succ_iff.mp (τ ⟨N, by omega⟩).isLt
+      omega
+    have hcast : ∑ j : Fin N, (((τ j.succ).val - (τ j.castSucc).val : ℕ) : ℝ) ≤ (T : ℝ) := by
+      rw [← Nat.cast_sum]; exact_mod_cast hnat_le
+    exact mul_le_mul_of_nonneg_right hcast hΔ_nn
+  linarith
+
 end BayesianSecurityGames
 
 #print axioms BayesianSecurityGames.lambda_monotonicity
@@ -1258,7 +2062,11 @@ end BayesianSecurityGames
 #print axioms BayesianSecurityGames.expGame_exact_BNE
 #print axioms BayesianSecurityGames.expGame_strictly_increasing_budget
 #print axioms BayesianSecurityGames.expGame_base_type_flips
+#print axioms BayesianSecurityGames.expGame_all_BNE_flip
+#print axioms BayesianSecurityGames.expGame_single_perturbed_slope
 #print axioms BayesianSecurityGames.mMatrix_L1_accretive
 #print axioms BayesianSecurityGames.mMatrix_injective
 #print axioms BayesianSecurityGames.gain2Chain_pStar_witness
 #print axioms BayesianSecurityGames.logBarrier_convex_subgradient
+#print axioms BayesianSecurityGames.central_path_TV_from_alternation
+#print axioms BayesianSecurityGames.ipm_iteration_lower_bound

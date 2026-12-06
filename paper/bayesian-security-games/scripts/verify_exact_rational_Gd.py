@@ -194,8 +194,8 @@ def verify_exact_rational_security_game(d):
     m = n_verts           # 2d + 2
     k = len(g_edges) + 1  # 4d + 2
     D = 1 << (d + 2)      # 2^{d+2}
-    C_byp = -1
-    eps = Fraction(1, m * D * D)
+    C_byp = -(1 << d)     # -2^d: shifts c_v^{(j)} into [1/4, 13/16]
+    eps = Fraction(1, 32 * m * F * D * D)
     A0 = Fraction(10)
     M_big = Fraction(1 << (d + 4))  # prohibitive cost for non-incident targets
 

@@ -10,14 +10,22 @@ Companion repository for the paper:
 This repository provides the full LaTeX manuscript, compiled PDF, machine-checked Lean 4 formalization, and exact rational / numerical verification scripts addressing Conitzer's open problem on computing Bayes–Nash equilibria in Bayesian simple security games (`arXiv:2610.08796`).
 
 ### Contents
-- `main.tex` / `bayesian_security_games.pdf`: Complete 15-page manuscript (Theorems 1–6, TikZ figures, Tables 1–4, Lean 4 verification map).
-- `BayesianSecurityGames.lean`: Standalone Lean 4 (`v4.33.1`, Mathlib) formalization verifying 10 core theorems and lemmas with zero `sorry`, zero warnings, and standard axioms only (`[propext, Classical.choice, Quot.sound]`):
+- `main.tex` / `bayesian_security_games.pdf`: Complete 17-page manuscript (Theorems 2.2, 3.1, 4.2, 4.3, 5.1, 6.1, 7.4, Corollary 7.5, TikZ figures, Tables 1–4, Related Work, and Lean 4 verification map).
+- `BayesianSecurityGames.lean`: Standalone Lean 4 (`v4.33.1`, Mathlib) formalization verifying 13 core theorems and lemmas with zero `sorry`, zero warnings, auto-implicits disabled, and standard axioms only (`[propext, Classical.choice, Quot.sound]`):
   - `lambda_monotonicity` & `lambda_budget_antitone` (Theorem 2.2 / Corollary 2.3)
   - `cycle_potential_strict_decrease` (Theorem 3.1)
   - `expGame_exact_BNE`, `expGame_strictly_increasing_budget`, `expGame_base_type_flips`, `expGame_single_perturbed_slope` (Theorem 4.2, for all `d : ℕ`)
+  - `expGame_all_BNE_flip` (**Theorem 4.3**: branch-selection-free fixed-budget lower bound — for every `d : ℕ`, every `j ≤ 2^d`, and *every* BNE `(c, x)` of `G_d` at budget `r_j`, `|x 0 1 - (j mod 2)| ≤ 1/4`)
   - `mMatrix_L1_accretive`, `mMatrix_injective`, `gain2Chain_pStar_witness` (Theorem 6.1)
   - `logBarrier_convex_subgradient` (Lemma 7.3)
-- `scripts/verify_exact_rational_Gd.py`: Exact `fractions.Fraction` verifier for $G_d$ ($d = 1 \dots 8$, all $2^d + 1$ rational equilibria at $\lambda = 1$).
+  - `central_path_TV_from_alternation` & `ipm_iteration_lower_bound` (Theorem 7.4 / **Corollary 7.5**: bounded-step neighborhood-tracking IPM iteration lower bound `N / 2 ≤ T * Δ`)
+
+### Precise Verification Scope
+- **End-to-end machine-verified in Lean 4 (for all `d : ℕ`)**: Global $\lambda$-monotonicity (Theorem 2.2), cycle potential strict decrease (Theorem 3.1), exact rational equilibrium family on $G_d$ (Theorem 4.2), the complete branch-selection-free fixed-budget support-flip lower bound (Theorem 4.3), M-matrix $L_1$-accretivity / nonsingularity / exponential $P_*(\kappa)$ witness (Theorem 6.1(1,2,4)), convex log-barrier subgradient inequality (Lemma 7.3), and the alternation-to-TV and bounded-step IPM iteration lower bounds (Theorem 7.4 / Corollary 7.5).
+- **Analytically proved in manuscript + numerically certified**: The Implicit Function Theorem smoothness step of Theorem 6.1(1) and the continuous IVT chain-sweep proof of Lemmas 7.1–7.2 (Sections 6–7 of `main.tex`, corroborated numerically in Table 3 via `scripts/certify_Hd_theorem6.py`).
+
+### Scripts
+- `scripts/verify_exact_rational_Gd.py`: Exact `fractions.Fraction` verifier for the upgraded $G_d$ ($C_{\mathrm{byp}} = -2^d$, $\varepsilon = \frac{1}{32 m \cdot 2^d D^2}$, $d = 1 \dots 8$, all $2^d + 1$ rational equilibria at $\lambda = 1$).
 - `scripts/verify_exp_security_game.py`: Exact two-phase $\lambda$-homotopy pivot counts on $G_d$ ($d = 1 \dots 8$).
 - `scripts/test_true_norm_ipm.py`: Adaptive M-matrix log-barrier IPM vs. $\lambda$-homotopy head-to-head on $G_d$ ($d = 1 \dots 9$).
 - `scripts/certify_Hd_theorem6.py`: Direct numerical certification of all $2^d + 1$ alternating central-path points on the coupled integer-budget family $H_d^{\mathrm{bud}}$.
