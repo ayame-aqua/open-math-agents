@@ -1,0 +1,1264 @@
+/-
+Copyright (c) 2026 Lewis Tang. All rights reserved.
+Released under Apache 2.0 license.
+
+Formal verification of structural, algorithmic, and obstruction theorems for
+Bayesian Simple Security Games (Conitzer, arXiv:2610.08796):
+  - Theorem 1: Global λ-Monotonicity and Budget Antitonicity
+  - Theorem 2: Cycle Potential Monotonicity for Exact Two-Phase λ-Homotopy
+  - Theorem 3: Explicit 2^d-Flip Exponential Homotopy Family G_d (for ALL d : ℕ)
+  - Theorem 5: M-Matrix L1-Accretivity, Nonsingularity, and Exponential P_*(κ) Obstruction
+  - Theorem 6 (Core Lemma): Convex Log-Barrier Subgradient Inequality
+-/
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Data.Matrix.Basic
+import Mathlib.Data.Rat.Defs
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Positivity
+
+namespace BayesianSecurityGames
+
+open scoped BigOperators
+
+/-! ## Section 1: Game Model and Exact Correspondence with Conitzer's Formulation -/
+
+/-- A Bayesian simple security game in canonical slope form over `ℚ`:
+  - `m` targets, `k` attacker types
+  - `w t > 0`: defender marginal gain `u₁¹(t) - u₁⁰(t)` from covering target `t`
+  - `p θ > 0`: prior probability of attacker type `θ`, summing to `1`
+  - `a θ t`: attacker uncovered utility `u₂⁰(θ, t)`
+  - `b θ t > 0`: attacker marginal loss `u₂⁰(θ, t) - u₂¹(θ, t)` from coverage -/
+structure SecurityGame (m k : ℕ) where
+  w : Fin m → ℚ
+  p : Fin k → ℚ
+  a : Fin k → Fin m → ℚ
+  b : Fin k → Fin m → ℚ
+  hw : ∀ t, 0 < w t
+  hp : ∀ θ, 0 < p θ
+  hp_sum : ∑ θ, p θ = 1
+  hb : ∀ θ t, 0 < b θ t
+
+/-- Attacker utility of type `θ` attacking target `t` under coverage vector `c`. -/
+def atkUtil {m k : ℕ} (G : SecurityGame m k) (c : Fin m → ℚ) (θ : Fin k) (t : Fin m) : ℚ :=
+  G.a θ t - G.b θ t * c t
+
+/-- Total weighted attack mass on target `t` under attacker strategy `x`. -/
+def atkMass {m k : ℕ} (G : SecurityGame m k) (x : Fin k → Fin m → ℚ) (t : Fin m) : ℚ :=
+  ∑ θ, G.p θ * x θ t
+
+/-- Defender marginal coverage gain at target `t`. -/
+def defGain {m k : ℕ} (G : SecurityGame m k) (x : Fin k → Fin m → ℚ) (t : Fin m) : ℚ :=
+  G.w t * atkMass G x t
+
+/-- A `λ`-equilibrium `(c, x)` of `G`. -/
+structure IsLambdaBNE {m k : ℕ} (G : SecurityGame m k) (lam : ℚ)
+    (c : Fin m → ℚ) (x : Fin k → Fin m → ℚ) : Prop where
+  hc_nonneg : ∀ t, 0 ≤ c t
+  hc_le_one : ∀ t, c t ≤ 1
+  hx_nonneg : ∀ θ t, 0 ≤ x θ t
+  hx_sum : ∀ θ, ∑ t, x θ t = 1
+  hatk_br : ∀ θ t s, 0 < x θ t → atkUtil G c θ s ≤ atkUtil G c θ t
+  hdef_lo : ∀ t, 0 < c t → lam ≤ defGain G x t
+  hdef_hi : ∀ t, c t < 1 → defGain G x t ≤ lam
+
+/-- Exact Bayes–Nash equilibrium predicate (matching `Arxiv.2610.08796.GameInput.IsBayesNash`)
+for a rational budget `r`. -/
+structure IsBayesNash {m k : ℕ} (G : SecurityGame m k) (r : ℚ)
+    (c : Fin m → ℚ) (x : Fin k → Fin m → ℚ) : Prop where
+  hc_sum : ∑ t, c t = r
+  hc_nonneg : ∀ t, 0 ≤ c t
+  hc_le_one : ∀ t, c t ≤ 1
+  hx_nonneg : ∀ θ t, 0 ≤ x θ t
+  hx_sum : ∀ θ, ∑ t, x θ t = 1
+  hatk_br : ∀ θ t s, 0 < x θ t → atkUtil G c θ s ≤ atkUtil G c θ t
+  hdef_br : ∀ t s, 0 < c t → c s < 1 → defGain G x s ≤ defGain G x t
+
+/-- Every `λ`-equilibrium with total coverage `r` is an exact Bayes–Nash equilibrium for budget `r`. -/
+theorem IsLambdaBNE.toIsBayesNash {m k : ℕ} {G : SecurityGame m k} {lam r : ℚ}
+    {c : Fin m → ℚ} {x : Fin k → Fin m → ℚ}
+    (h : IsLambdaBNE G lam c x) (hsum : ∑ t, c t = r) :
+    IsBayesNash G r c x where
+  hc_sum := hsum
+  hc_nonneg := h.hc_nonneg
+  hc_le_one := h.hc_le_one
+  hx_nonneg := h.hx_nonneg
+  hx_sum := h.hx_sum
+  hatk_br := h.hatk_br
+  hdef_br := fun t s ht hs => le_trans (h.hdef_hi s hs) (h.hdef_lo t ht)
+
+/-! ## Section 2: Theorem 1 — Global Monotonicity in `λ` -/
+
+/-- **Theorem 1 (Global Monotonicity)**: For every valid Bayesian simple security game `G`,
+if `lam₁ < lam₂` and `(c₁, x₁)`, `(c₂, x₂)` are `λ₁`- and `λ₂`-equilibria respectively,
+then `c₂ t ≤ c₁ t` holds component-wise for every target `t`. -/
+theorem lambda_monotonicity {m k : ℕ} (G : SecurityGame m k)
+    {lam₁ lam₂ : ℚ} {c₁ c₂ : Fin m → ℚ} {x₁ x₂ : Fin k → Fin m → ℚ}
+    (h₁ : IsLambdaBNE G lam₁ c₁ x₁) (h₂ : IsLambdaBNE G lam₂ c₂ x₂)
+    (hlam : lam₁ < lam₂) :
+    ∀ t : Fin m, c₂ t ≤ c₁ t := by
+  classical
+  by_contra hnot
+  push Not at hnot
+  obtain ⟨t₀, ht₀⟩ := hnot
+  let S : Finset (Fin m) := Finset.univ.filter (fun t => c₁ t < c₂ t)
+  have hS_nonempty : S.Nonempty := ⟨t₀, Finset.mem_filter.mpr ⟨Finset.mem_univ _, ht₀⟩⟩
+  have hmass_lt : ∀ t ∈ S, atkMass G x₁ t < atkMass G x₂ t := by
+    intro t ht
+    have hlt : c₁ t < c₂ t := (Finset.mem_filter.mp ht).2
+    have hc₁_lt : c₁ t < 1 := lt_of_lt_of_le hlt (h₂.hc_le_one t)
+    have hc₂_pos : 0 < c₂ t := lt_of_le_of_lt (h₁.hc_nonneg t) hlt
+    have hdg₁ : defGain G x₁ t ≤ lam₁ := h₁.hdef_hi t hc₁_lt
+    have hdg₂ : lam₂ ≤ defGain G x₂ t := h₂.hdef_lo t hc₂_pos
+    have hdg_lt : G.w t * atkMass G x₁ t < G.w t * atkMass G x₂ t :=
+      lt_of_le_of_lt hdg₁ (lt_of_lt_of_le hlam hdg₂)
+    exact (mul_lt_mul_iff_right₀ (G.hw t)).mp hdg_lt
+  have hsum_lt : ∑ t ∈ S, atkMass G x₁ t < ∑ t ∈ S, atkMass G x₂ t :=
+    Finset.sum_lt_sum_of_nonempty hS_nonempty hmass_lt
+  have hswap₁ : ∑ t ∈ S, atkMass G x₁ t = ∑ θ : Fin k, G.p θ * ∑ t ∈ S, x₁ θ t := by
+    simp only [atkMass, Finset.mul_sum]; rw [Finset.sum_comm]
+  have hswap₂ : ∑ t ∈ S, atkMass G x₂ t = ∑ θ : Fin k, G.p θ * ∑ t ∈ S, x₂ θ t := by
+    simp only [atkMass, Finset.mul_sum]; rw [Finset.sum_comm]
+  rw [hswap₁, hswap₂] at hsum_lt
+  have hex_θ : ∃ θ : Fin k, ∑ t ∈ S, x₁ θ t < ∑ t ∈ S, x₂ θ t := by
+    by_contra hall
+    push Not at hall
+    have hle : ∑ θ : Fin k, G.p θ * ∑ t ∈ S, x₂ θ t ≤
+        ∑ θ : Fin k, G.p θ * ∑ t ∈ S, x₁ θ t :=
+      Finset.sum_le_sum fun θ _ => mul_le_mul_of_nonneg_left (hall θ) (le_of_lt (G.hp θ))
+    linarith
+  obtain ⟨θ, hθ_lt⟩ := hex_θ
+  have hex_t : ∃ t ∈ S, 0 < x₂ θ t := by
+    by_contra hall
+    push Not at hall
+    have hzero₂ : ∑ t ∈ S, x₂ θ t ≤ 0 := Finset.sum_nonpos fun t ht => hall t ht
+    have hnonneg₁ : 0 ≤ ∑ t ∈ S, x₁ θ t := Finset.sum_nonneg fun t _ => h₁.hx_nonneg θ t
+    linarith
+  obtain ⟨t_star, ht_mem, hx₂_pos⟩ := hex_t
+  have hcompl_lt : ∑ s ∈ Sᶜ, x₂ θ s < ∑ s ∈ Sᶜ, x₁ θ s := by
+    have h1 := Finset.sum_add_sum_compl S (fun t => x₁ θ t)
+    have h2 := Finset.sum_add_sum_compl S (fun t => x₂ θ t)
+    rw [h₁.hx_sum θ] at h1
+    rw [h₂.hx_sum θ] at h2
+    linarith
+  have hex_s : ∃ s ∈ Sᶜ, 0 < x₁ θ s := by
+    by_contra hall
+    push Not at hall
+    have hzero₁ : ∑ s ∈ Sᶜ, x₁ θ s ≤ 0 := Finset.sum_nonpos fun s hs => hall s hs
+    have hnonneg₂ : 0 ≤ ∑ s ∈ Sᶜ, x₂ θ s := Finset.sum_nonneg fun s _ => h₂.hx_nonneg θ s
+    linarith
+  obtain ⟨s_star, hs_mem, hx₁_pos⟩ := hex_s
+  have ht_lt : c₁ t_star < c₂ t_star := (Finset.mem_filter.mp ht_mem).2
+  have hs_le : c₂ s_star ≤ c₁ s_star := by
+    have hnotmem : s_star ∉ S := Finset.mem_compl.mp hs_mem
+    simp only [S, Finset.mem_filter, Finset.mem_univ, true_and, not_lt] at hnotmem
+    exact hnotmem
+  have hbr₂ : atkUtil G c₂ θ s_star ≤ atkUtil G c₂ θ t_star :=
+    h₂.hatk_br θ t_star s_star hx₂_pos
+  have hbr₁ : atkUtil G c₁ θ t_star ≤ atkUtil G c₁ θ s_star :=
+    h₁.hatk_br θ s_star t_star hx₁_pos
+  have hutil_t : atkUtil G c₂ θ t_star < atkUtil G c₁ θ t_star := by
+    simp only [atkUtil]
+    have := mul_lt_mul_of_pos_left ht_lt (G.hb θ t_star)
+    linarith
+  have hutil_s : atkUtil G c₁ θ s_star ≤ atkUtil G c₂ θ s_star := by
+    simp only [atkUtil]
+    have := mul_le_mul_of_nonneg_left hs_le (le_of_lt (G.hb θ s_star))
+    linarith
+  linarith
+
+/-- Corollary: Total equilibrium coverage budget is antitone in `λ`. -/
+theorem lambda_budget_antitone {m k : ℕ} (G : SecurityGame m k)
+    {lam₁ lam₂ : ℚ} {c₁ c₂ : Fin m → ℚ} {x₁ x₂ : Fin k → Fin m → ℚ}
+    (h₁ : IsLambdaBNE G lam₁ c₁ x₁) (h₂ : IsLambdaBNE G lam₂ c₂ x₂)
+    (hlam : lam₁ < lam₂) :
+    ∑ t, c₂ t ≤ ∑ t, c₁ t :=
+  Finset.sum_le_sum fun t _ => lambda_monotonicity G h₁ h₂ hlam t
+
+/-! ## Section 3: Theorem 2 — Cycle Potential Monotonicity -/
+
+/-- Log-slope potential `Ψ(f) = ∑_{θ, t} f_{θ, t} * log(b_{θ, t})` over `ℝ`. -/
+noncomputable def cyclePotential {m k : ℕ} (b : Fin k → Fin m → ℝ)
+    (f : Fin k → Fin m → ℝ) : ℝ :=
+  ∑ θ : Fin k, ∑ t : Fin m, f θ t * Real.log (b θ t)
+
+/-- **Theorem 2 (Cycle Potential Monotonicity)**: Pushing `δ > 0` around a contracting cycle
+`(θ_i, t_i⁺, t_i⁻)` of length `L` with `∏_i b_{θ_i, t_i⁺} < ∏_i b_{θ_i, t_i⁻}` strictly
+decreases the log-slope potential `Ψ`. -/
+theorem cycle_potential_strict_decrease {L : ℕ}
+    (bPlus bMinus : Fin L → ℝ)
+    (hbP : ∀ i, 0 < bPlus i) (hbM : ∀ i, 0 < bMinus i)
+    (hcontract : ∏ i, bPlus i < ∏ i, bMinus i)
+    {δ : ℝ} (hδ : 0 < δ) :
+    ∑ i : Fin L, (δ * Real.log (bPlus i) - δ * Real.log (bMinus i)) < 0 := by
+  have hprodP_pos : 0 < ∏ i, bPlus i := Finset.prod_pos fun i _ => hbP i
+  have hprodM_pos : 0 < ∏ i, bMinus i := Finset.prod_pos fun i _ => hbM i
+  have hlog_lt : Real.log (∏ i, bPlus i) < Real.log (∏ i, bMinus i) :=
+    Real.log_lt_log hprodP_pos hcontract
+  have hlogP : Real.log (∏ i, bPlus i) = ∑ i, Real.log (bPlus i) :=
+    Real.log_prod fun i _ => ne_of_gt (hbP i)
+  have hlogM : Real.log (∏ i, bMinus i) = ∑ i, Real.log (bMinus i) :=
+    Real.log_prod fun i _ => ne_of_gt (hbM i)
+  rw [hlogP, hlogM] at hlog_lt
+  have hsum_eq : ∑ i : Fin L, (δ * Real.log (bPlus i) - δ * Real.log (bMinus i)) =
+      δ * ((∑ i, Real.log (bPlus i)) - (∑ i, Real.log (bMinus i))) := by
+    rw [Finset.sum_sub_distrib, ← Finset.mul_sum, ← Finset.mul_sum, ← mul_sub]
+  rw [hsum_eq]
+  exact mul_neg_of_pos_of_neg hδ (sub_neg.mpr hlog_lt)
+
+/-! ## Section 4: Theorem 3 — Explicit `2^d`-Flip Exponential Homotopy Family `G_d` (for ALL `d : ℕ`) -/
+
+/-- Edge specification `(src, dst, cap, cost)` of the doubling network `G_d` on `2*d + 2` vertices
+and `4*d + 1` edges, defined recursively in `d`. -/
+def dEdge : (d : ℕ) → Fin (4 * d + 1) → ℕ × ℕ × ℕ × ℕ
+  | 0, _ => (0, 1, 1, 1)
+  | d + 1, e =>
+    if h : e.val < 4 * d + 1 then
+      dEdge d ⟨e.val, h⟩
+    else if e.val = 4 * d + 1 then
+      (2 * d + 2, 2 * d, 2 ^ d, 0)         -- s_{d+1} → s_d
+    else if e.val = 4 * d + 2 then
+      (2 * d + 1, 2 * d + 3, 2 ^ d, 0)     -- t_d → t_{d+1}
+    else if e.val = 4 * d + 3 then
+      (2 * d + 2, 2 * d + 1, 2 ^ d, 2 ^ (d + 1)) -- s_{d+1} → t_d
+    else
+      (2 * d, 2 * d + 3, 2 ^ d, 2 ^ (d + 1))     -- s_d → t_{d+1}
+
+def dSrc (d : ℕ) (e : Fin (4 * d + 1)) : ℕ := (dEdge d e).1
+def dDst (d : ℕ) (e : Fin (4 * d + 1)) : ℕ := (dEdge d e).2.1
+def dCap (d : ℕ) (e : Fin (4 * d + 1)) : ℕ := (dEdge d e).2.2.1
+def dCost (d : ℕ) (e : Fin (4 * d + 1)) : ℕ := (dEdge d e).2.2.2
+
+/-- Closed-form recursive optimal flow `f^(j)` of value `j ≤ 2^d` on `G_d`. -/
+def dFlow : (d : ℕ) → ℕ → Fin (4 * d + 1) → ℕ
+  | 0, j, _ => j
+  | d + 1, j, e =>
+    if h : e.val < 4 * d + 1 then
+      if j ≤ 2 ^ d then dFlow d j ⟨e.val, h⟩ else dFlow d (2 ^ (d + 1) - j) ⟨e.val, h⟩
+    else if e.val = 4 * d + 1 then
+      if j ≤ 2 ^ d then j else 2 ^ d
+    else if e.val = 4 * d + 2 then
+      if j ≤ 2 ^ d then j else 2 ^ d
+    else if e.val = 4 * d + 3 then
+      if j ≤ 2 ^ d then 0 else j - 2 ^ d
+    else
+      if j ≤ 2 ^ d then 0 else j - 2 ^ d
+
+/-- Closed-form recursive integer vertex potentials `π^(j)` on `G_d` (taking values in `[0, 2j]`). -/
+def dPot : (d : ℕ) → ℕ → Fin (2 * d + 2) → ℕ
+  | 0, j, v => if v.val = 0 then 0 else 2 * j
+  | d + 1, j, v =>
+    if h : v.val < 2 * d + 2 then
+      if j ≤ 2 ^ d then
+        dPot d j ⟨v.val, h⟩
+      else
+        (2 * j - 2 ^ (d + 1)) + dPot d (2 ^ (d + 1) - j) ⟨v.val, h⟩
+    else if v.val = 2 * d + 2 then
+      0
+    else
+      2 * j
+
+lemma dEdge_bounds (d : ℕ) (e : Fin (4 * d + 1)) :
+    dSrc d e < 2 * d + 2 ∧ dDst d e < 2 * d + 2 ∧ dSrc d e ≠ dDst d e ∧ 0 < dCap d e := by
+  induction d with
+  | zero =>
+    simp [dSrc, dDst, dCap, dEdge]
+  | succ d ih =>
+    unfold dSrc dDst dCap dEdge
+    split_ifs with h1 h2 h3 h4
+    · obtain ⟨hs, hd, hne, hcap⟩ := ih ⟨e.val, h1⟩
+      change (dEdge d ⟨e.val, h1⟩).1 < 2 * d + 2 at hs
+      change (dEdge d ⟨e.val, h1⟩).2.1 < 2 * d + 2 at hd
+      change (dEdge d ⟨e.val, h1⟩).1 ≠ (dEdge d ⟨e.val, h1⟩).2.1 at hne
+      change 0 < (dEdge d ⟨e.val, h1⟩).2.2.1 at hcap
+      exact ⟨by omega, by omega, hne, hcap⟩
+    · simp only; exact ⟨by omega, by omega, by omega, Nat.two_pow_pos d⟩
+    · simp only; exact ⟨by omega, by omega, by omega, Nat.two_pow_pos d⟩
+    · simp only; exact ⟨by omega, by omega, by omega, Nat.two_pow_pos d⟩
+    · simp only; exact ⟨by omega, by omega, by omega, Nat.two_pow_pos d⟩
+
+lemma dEdge_cost_le (d : ℕ) (e : Fin (4 * d + 1)) : dCost d e ≤ 2 ^ d := by
+  induction d with
+  | zero => simp [dCost, dEdge]
+  | succ d ih =>
+    unfold dCost dEdge
+    split_ifs with h1 h2 h3 h4
+    · have h := ih ⟨e.val, h1⟩
+      unfold dCost at h
+      have hpow : 2 ^ d ≤ 2 ^ (d + 1) := Nat.pow_le_pow_right (by norm_num) (Nat.le_succ d)
+      omega
+    · exact Nat.zero_le _
+    · exact Nat.zero_le _
+    · exact le_rfl
+    · exact le_rfl
+
+lemma dFlow_base_parity (d j : ℕ) (hj : j ≤ 2 ^ d) :
+    dFlow d j ⟨0, by omega⟩ = j % 2 := by
+  induction d generalizing j with
+  | zero =>
+    simp only [dFlow]
+    have : j ≤ 1 := by simpa using hj
+    omega
+  | succ d ih =>
+    simp only [dFlow, Nat.zero_lt_succ, ↓reduceDIte]
+    split_ifs with hle
+    · exact ih j hle
+    · have hpow : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
+      have hrem : 2 ^ (d + 1) - j ≤ 2 ^ d := by omega
+      rw [ih (2 ^ (d + 1) - j) hrem]
+      omega
+
+lemma dFlow_le_cap (d j : ℕ) (hj : j ≤ 2 ^ d) (e : Fin (4 * d + 1)) :
+    dFlow d j e ≤ dCap d e := by
+  induction d generalizing j with
+  | zero =>
+    simpa [dFlow, dCap, dEdge] using hj
+  | succ d ih =>
+    have hpow : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
+    unfold dFlow dCap dEdge
+    split_ifs with h1 hle h2 hle2 h3 hle3 h4 hle4 <;> (try simp only) <;> try omega
+    · exact ih j hle ⟨e.val, h1⟩
+    · exact ih (2 ^ (d + 1) - j) (by omega) ⟨e.val, h1⟩
+
+lemma dPot_source (d j : ℕ) : dPot d j ⟨2 * d, by omega⟩ = 0 := by
+  cases d with
+  | zero => simp [dPot]
+  | succ d =>
+    unfold dPot
+    dsimp only
+    split_ifs <;> omega
+
+lemma dPot_sink (d j : ℕ) : dPot d j ⟨2 * d + 1, by omega⟩ = 2 * j := by
+  cases d with
+  | zero => simp [dPot]
+  | succ d =>
+    unfold dPot
+    dsimp only
+    split_ifs <;> omega
+
+lemma dPot_le (d j : ℕ) (hj : j ≤ 2 ^ d) (v : Fin (2 * d + 2)) :
+    dPot d j v ≤ 2 * j := by
+  induction d generalizing j with
+  | zero =>
+    simp only [dPot]
+    split_ifs <;> omega
+  | succ d ih =>
+    have hpow : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
+    simp only [dPot]
+    split_ifs with h1 hle h2
+    · exact ih j hle ⟨v.val, h1⟩
+    · have hle' := ih (2 ^ (d + 1) - j) (by omega) ⟨v.val, h1⟩
+      omega
+    · omega
+    · omega
+
+/-- Complementary slackness for all `4*d + 1` edges of `G_d` at EVERY `j ≤ 2^d`. -/
+lemma dFlow_complementary_slackness (d j : ℕ) (hj : j ≤ 2 ^ d) (e : Fin (4 * d + 1)) :
+    (dFlow d j e < dCap d e →
+      dPot d j ⟨dDst d e, (dEdge_bounds d e).2.1⟩ ≤
+        dCost d e + dPot d j ⟨dSrc d e, (dEdge_bounds d e).1⟩) ∧
+    (0 < dFlow d j e →
+      dCost d e + dPot d j ⟨dSrc d e, (dEdge_bounds d e).1⟩ ≤
+        dPot d j ⟨dDst d e, (dEdge_bounds d e).2.1⟩) := by
+  induction d generalizing j with
+  | zero =>
+    have hj1 : j ≤ 1 := by simpa using hj
+    simp [dFlow, dCap, dCost, dSrc, dDst, dEdge, dPot]
+    omega
+  | succ d ih =>
+    have hpow : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
+    by_cases h1 : e.val < 4 * d + 1
+    · have hsrc_lt : dSrc d ⟨e.val, h1⟩ < 2 * d + 2 := (dEdge_bounds d ⟨e.val, h1⟩).1
+      have hdst_lt : dDst d ⟨e.val, h1⟩ < 2 * d + 2 := (dEdge_bounds d ⟨e.val, h1⟩).2.1
+      have heq_src : dSrc (d + 1) e = dSrc d ⟨e.val, h1⟩ := by simp [dSrc, dEdge, h1]
+      have heq_dst : dDst (d + 1) e = dDst d ⟨e.val, h1⟩ := by simp [dDst, dEdge, h1]
+      have heq_cap : dCap (d + 1) e = dCap d ⟨e.val, h1⟩ := by simp [dCap, dEdge, h1]
+      have heq_cost : dCost (d + 1) e = dCost d ⟨e.val, h1⟩ := by simp [dCost, dEdge, h1]
+      by_cases hle : j ≤ 2 ^ d
+      · have hfl : dFlow (d + 1) j e = dFlow d j ⟨e.val, h1⟩ := by simp [dFlow, h1, hle]
+        have hp_s : dPot (d + 1) j ⟨dSrc (d + 1) e, (dEdge_bounds (d + 1) e).1⟩ =
+            dPot d j ⟨dSrc d ⟨e.val, h1⟩, hsrc_lt⟩ := by
+          simp [dPot, heq_src, hsrc_lt, hle]
+        have hp_d : dPot (d + 1) j ⟨dDst (d + 1) e, (dEdge_bounds (d + 1) e).2.1⟩ =
+            dPot d j ⟨dDst d ⟨e.val, h1⟩, hdst_lt⟩ := by
+          simp [dPot, heq_dst, hdst_lt, hle]
+        have ⟨hcs1, hcs2⟩ := ih j hle ⟨e.val, h1⟩
+        rw [hfl, hp_s, hp_d]
+        exact ⟨fun h => by rw [heq_cap] at h; rw [heq_cost]; exact hcs1 h,
+               fun h => by rw [heq_cost]; exact hcs2 h⟩
+      · have hfl : dFlow (d + 1) j e = dFlow d (2 ^ (d + 1) - j) ⟨e.val, h1⟩ := by
+          simp [dFlow, h1, hle]
+        have hp_s : dPot (d + 1) j ⟨dSrc (d + 1) e, (dEdge_bounds (d + 1) e).1⟩ =
+            (2 * j - 2 ^ (d + 1)) + dPot d (2 ^ (d + 1) - j) ⟨dSrc d ⟨e.val, h1⟩, hsrc_lt⟩ := by
+          simp [dPot, heq_src, hsrc_lt, hle]
+        have hp_d : dPot (d + 1) j ⟨dDst (d + 1) e, (dEdge_bounds (d + 1) e).2.1⟩ =
+            (2 * j - 2 ^ (d + 1)) + dPot d (2 ^ (d + 1) - j) ⟨dDst d ⟨e.val, h1⟩, hdst_lt⟩ := by
+          simp [dPot, heq_dst, hdst_lt, hle]
+        have ⟨hcs1, hcs2⟩ := ih (2 ^ (d + 1) - j) (by omega) ⟨e.val, h1⟩
+        rw [hfl, hp_s, hp_d]
+        exact ⟨fun h => by rw [heq_cap] at h; rw [heq_cost]; have := hcs1 h; omega,
+               fun h => by rw [heq_cost]; have := hcs2 h; omega⟩
+    · -- One of the 4 stage-(d+1) edges
+      have hps_d : dPot d j ⟨2 * d, by omega⟩ = 0 := dPot_source d j
+      have hpt_d : dPot d j ⟨2 * d + 1, by omega⟩ = 2 * j := dPot_sink d j
+      have hps_d' : dPot d (2 ^ (d + 1) - j) ⟨2 * d, by omega⟩ = 0 := dPot_source d _
+      have hpt_d' : dPot d (2 ^ (d + 1) - j) ⟨2 * d + 1, by omega⟩ = 2 * (2 ^ (d + 1) - j) :=
+        dPot_sink d _
+      by_cases h2 : e.val = 4 * d + 1
+      · have hs : dSrc (d + 1) e = 2 * d + 2 := by simp [dSrc, dEdge, h2]
+        have hd : dDst (d + 1) e = 2 * d := by simp [dDst, dEdge, h2]
+        have hc : dCap (d + 1) e = 2 ^ d := by simp [dCap, dEdge, h2]
+        have hk : dCost (d + 1) e = 0 := by simp [dCost, dEdge, h2]
+        have hfl : dFlow (d + 1) j e = if j ≤ 2 ^ d then j else 2 ^ d := by simp [dFlow, h2]
+        have hps : dPot (d + 1) j ⟨dSrc (d + 1) e, (dEdge_bounds (d + 1) e).1⟩ = 0 := by
+          simp [dPot, hs]
+        have hpd : dPot (d + 1) j ⟨dDst (d + 1) e, (dEdge_bounds (d + 1) e).2.1⟩ =
+            if j ≤ 2 ^ d then 0 else 2 * j - 2 ^ (d + 1) := by
+          simp [dPot, hd, show 2 * d < 2 * d + 2 by omega, hps_d, hps_d']
+        rw [hfl, hps, hpd]
+        constructor <;> intro h <;> (try rw [hc] at h) <;> rw [hk] <;> split_ifs at h ⊢ <;> omega
+      · by_cases h3 : e.val = 4 * d + 2
+        · have hs : dSrc (d + 1) e = 2 * d + 1 := by simp [dSrc, dEdge, h3]
+          have hd : dDst (d + 1) e = 2 * d + 3 := by simp [dDst, dEdge, h3]
+          have hc : dCap (d + 1) e = 2 ^ d := by simp [dCap, dEdge, h3]
+          have hk : dCost (d + 1) e = 0 := by simp [dCost, dEdge, h3]
+          have hfl : dFlow (d + 1) j e = if j ≤ 2 ^ d then j else 2 ^ d := by
+            simp [dFlow, h3]
+          have hps : dPot (d + 1) j ⟨dSrc (d + 1) e, (dEdge_bounds (d + 1) e).1⟩ =
+              if j ≤ 2 ^ d then 2 * j else (2 * j - 2 ^ (d + 1)) + 2 * (2 ^ (d + 1) - j) := by
+            simp [dPot, hs, show 2 * d + 1 < 2 * d + 2 by omega, hpt_d, hpt_d']
+          have hpd : dPot (d + 1) j ⟨dDst (d + 1) e, (dEdge_bounds (d + 1) e).2.1⟩ = 2 * j := by
+            simp [dPot, hd]
+          rw [hfl, hps, hpd]
+          constructor <;> intro h <;> (try rw [hc] at h) <;> rw [hk] <;> split_ifs at h ⊢ <;> omega
+        · by_cases h4 : e.val = 4 * d + 3
+          · have hs : dSrc (d + 1) e = 2 * d + 2 := by simp [dSrc, dEdge, h4]
+            have hd : dDst (d + 1) e = 2 * d + 1 := by simp [dDst, dEdge, h4]
+            have hc : dCap (d + 1) e = 2 ^ d := by simp [dCap, dEdge, h4]
+            have hk : dCost (d + 1) e = 2 ^ (d + 1) := by simp [dCost, dEdge, h4]
+            have hfl : dFlow (d + 1) j e = if j ≤ 2 ^ d then 0 else j - 2 ^ d := by
+              simp [dFlow, h4]
+            have hps : dPot (d + 1) j ⟨dSrc (d + 1) e, (dEdge_bounds (d + 1) e).1⟩ = 0 := by
+              simp [dPot, hs]
+            have hpd : dPot (d + 1) j ⟨dDst (d + 1) e, (dEdge_bounds (d + 1) e).2.1⟩ =
+                if j ≤ 2 ^ d then 2 * j else (2 * j - 2 ^ (d + 1)) + 2 * (2 ^ (d + 1) - j) := by
+              simp [dPot, hd, show 2 * d + 1 < 2 * d + 2 by omega, hpt_d, hpt_d']
+            rw [hfl, hps, hpd]
+            constructor <;> intro h <;> (try rw [hc] at h) <;> rw [hk] <;> split_ifs at h ⊢ <;> omega
+          · have hs : dSrc (d + 1) e = 2 * d := by simp [dSrc, dEdge, h1, h2, h3, h4]
+            have hd : dDst (d + 1) e = 2 * d + 3 := by simp [dDst, dEdge, h1, h2, h3, h4]
+            have hc : dCap (d + 1) e = 2 ^ d := by simp [dCap, dEdge, h1, h2, h3, h4]
+            have hk : dCost (d + 1) e = 2 ^ (d + 1) := by simp [dCost, dEdge, h1, h2, h3, h4]
+            have hfl : dFlow (d + 1) j e = if j ≤ 2 ^ d then 0 else j - 2 ^ d := by
+              simp [dFlow, h1, h2, h3, h4]
+            have hps : dPot (d + 1) j ⟨dSrc (d + 1) e, (dEdge_bounds (d + 1) e).1⟩ =
+                if j ≤ 2 ^ d then 0 else 2 * j - 2 ^ (d + 1) := by
+              simp [dPot, hs, show 2 * d < 2 * d + 2 by omega, hps_d, hps_d']
+            have hpd : dPot (d + 1) j ⟨dDst (d + 1) e, (dEdge_bounds (d + 1) e).2.1⟩ = 2 * j := by
+              simp [dPot, hd]
+            rw [hfl, hps, hpd]
+            constructor <;> intro h <;> (try rw [hc] at h) <;> rw [hk] <;> split_ifs at h ⊢ <;> omega
+
+/-- Unnormalized attack mass on vertex `v` from all `4*d + 1` edges of `G_d` under flow `f^(j)`. -/
+def dNetMass (d j v : ℕ) : ℕ :=
+  ∑ e : Fin (4 * d + 1),
+    ((if dSrc d e = v then dCap d e - dFlow d j e else 0) +
+     (if dDst d e = v then dFlow d j e else 0))
+
+/-- Unnormalized out-capacity of vertex `v` in `G_d`. -/
+def dOutCap (d v : ℕ) : ℕ :=
+  ∑ e : Fin (4 * d + 1), if dSrc d e = v then dCap d e else 0
+
+/-- Helper: split a sum over `Fin (n + 4)` into `Fin n` plus the last 4 elements. -/
+lemma sum_fin_add_four {n : ℕ} (f : Fin (n + 4) → ℕ) :
+    ∑ e : Fin (n + 4), f e =
+      (∑ e : Fin n, f ⟨e.val, by omega⟩) +
+        f ⟨n, by omega⟩ + f ⟨n + 1, by omega⟩ + f ⟨n + 2, by omega⟩ + f ⟨n + 3, by omega⟩ := by
+  rw [Fin.sum_univ_castSucc, Fin.sum_univ_castSucc, Fin.sum_univ_castSucc, Fin.sum_univ_castSucc]
+  rfl
+
+lemma dOutCap_succ (d v : ℕ) :
+    dOutCap (d + 1) v = dOutCap d v +
+      (if 2 * d + 2 = v then 2 ^ d else 0) +
+      (if 2 * d + 1 = v then 2 ^ d else 0) +
+      (if 2 * d + 2 = v then 2 ^ d else 0) +
+      (if 2 * d = v then 2 ^ d else 0) := by
+  unfold dOutCap
+  let g : Fin ((4 * d + 1) + 4) → ℕ :=
+    fun e => if dSrc (d + 1) e = v then dCap (d + 1) e else 0
+  change ∑ e : Fin ((4 * d + 1) + 4), g e = _
+  rw [sum_fin_add_four]
+  have hsub : ∑ e : Fin (4 * d + 1), g ⟨e.val, by omega⟩ =
+      ∑ e : Fin (4 * d + 1), if dSrc d e = v then dCap d e else 0 := by
+    refine Finset.sum_congr rfl fun e _ => ?_
+    simp only [g, dSrc, dCap, dEdge, e.isLt, ↓reduceDIte]
+    rfl
+  rw [hsub]
+  simp only [g, dSrc, dCap, dEdge, lt_self_iff_false, ↓reduceDIte, ↓reduceIte,
+    show ¬(4 * d + 2 < 4 * d + 1) by omega, show ¬(4 * d + 3 < 4 * d + 1) by omega,
+    show ¬(4 * d + 4 < 4 * d + 1) by omega,
+    show ¬(4 * d + 2 = 4 * d + 1) by omega, show ¬(4 * d + 3 = 4 * d + 1) by omega,
+    show ¬(4 * d + 4 = 4 * d + 1) by omega, show ¬(4 * d + 3 = 4 * d + 2) by omega,
+    show ¬(4 * d + 4 = 4 * d + 2) by omega, show ¬(4 * d + 4 = 4 * d + 3) by omega]
+
+lemma dOutCap_eq_zero_of_ge (d v : ℕ) (hv : 2 * d + 2 ≤ v) : dOutCap d v = 0 := by
+  unfold dOutCap
+  apply Finset.sum_eq_zero
+  intro e _
+  have hlt := (dEdge_bounds d e).1
+  simp [show dSrc d e ≠ v by omega]
+
+lemma dNetMass_eq_zero_of_ge (d j v : ℕ) (hv : 2 * d + 2 ≤ v) : dNetMass d j v = 0 := by
+  unfold dNetMass
+  apply Finset.sum_eq_zero
+  intro e _
+  have hs := (dEdge_bounds d e).1
+  have hd := (dEdge_bounds d e).2.1
+  simp [show dSrc d e ≠ v by omega, show dDst d e ≠ v by omega]
+
+lemma dNetMass_succ (d j v : ℕ) :
+    dNetMass (d + 1) j v =
+      (if j ≤ 2 ^ d then dNetMass d j v else dNetMass d (2 ^ (d + 1) - j) v) +
+      ((if 2 * d + 2 = v then 2 ^ d - (if j ≤ 2 ^ d then j else 2 ^ d) else 0) +
+       (if 2 * d = v then (if j ≤ 2 ^ d then j else 2 ^ d) else 0)) +
+      ((if 2 * d + 1 = v then 2 ^ d - (if j ≤ 2 ^ d then j else 2 ^ d) else 0) +
+       (if 2 * d + 3 = v then (if j ≤ 2 ^ d then j else 2 ^ d) else 0)) +
+      ((if 2 * d + 2 = v then 2 ^ d - (if j ≤ 2 ^ d then 0 else j - 2 ^ d) else 0) +
+       (if 2 * d + 1 = v then (if j ≤ 2 ^ d then 0 else j - 2 ^ d) else 0)) +
+      ((if 2 * d = v then 2 ^ d - (if j ≤ 2 ^ d then 0 else j - 2 ^ d) else 0) +
+       (if 2 * d + 3 = v then (if j ≤ 2 ^ d then 0 else j - 2 ^ d) else 0)) := by
+  unfold dNetMass
+  let g : Fin ((4 * d + 1) + 4) → ℕ := fun e =>
+    (if dSrc (d + 1) e = v then dCap (d + 1) e - dFlow (d + 1) j e else 0) +
+    (if dDst (d + 1) e = v then dFlow (d + 1) j e else 0)
+  change ∑ e : Fin ((4 * d + 1) + 4), g e = _
+  rw [sum_fin_add_four]
+  have hsub : ∑ e : Fin (4 * d + 1), g ⟨e.val, by omega⟩ =
+      (if j ≤ 2 ^ d then
+        ∑ e : Fin (4 * d + 1),
+          ((if dSrc d e = v then dCap d e - dFlow d j e else 0) +
+           (if dDst d e = v then dFlow d j e else 0))
+       else
+        ∑ e : Fin (4 * d + 1),
+          ((if dSrc d e = v then dCap d e - dFlow d (2 ^ (d + 1) - j) e else 0) +
+           (if dDst d e = v then dFlow d (2 ^ (d + 1) - j) e else 0))) := by
+    split_ifs with hle
+    · refine Finset.sum_congr rfl fun e _ => ?_
+      simp only [g, dSrc, dDst, dCap, dFlow, dEdge, e.isLt, ↓reduceDIte, hle, ↓reduceIte]
+      rfl
+    · refine Finset.sum_congr rfl fun e _ => ?_
+      simp only [g, dSrc, dDst, dCap, dFlow, dEdge, e.isLt, ↓reduceDIte, hle, ↓reduceIte]
+      rfl
+  rw [hsub]
+  simp only [g, dSrc, dDst, dCap, dFlow, dEdge, lt_self_iff_false, ↓reduceDIte, ↓reduceIte,
+    show ¬(4 * d + 2 < 4 * d + 1) by omega, show ¬(4 * d + 3 < 4 * d + 1) by omega,
+    show ¬(4 * d + 4 < 4 * d + 1) by omega,
+    show ¬(4 * d + 2 = 4 * d + 1) by omega, show ¬(4 * d + 3 = 4 * d + 1) by omega,
+    show ¬(4 * d + 4 = 4 * d + 1) by omega, show ¬(4 * d + 3 = 4 * d + 2) by omega,
+    show ¬(4 * d + 4 = 4 * d + 2) by omega, show ¬(4 * d + 4 = 4 * d + 3) by omega]
+
+/-- Exact flow conservation on `G_d` for ALL `d : ℕ`, ALL `j ≤ 2^d`, and ALL vertices `v < 2d + 2`! -/
+lemma dFlow_conservation (d j : ℕ) (hj : j ≤ 2 ^ d) (v : ℕ) (hv : v < 2 * d + 2) :
+    dNetMass d j v + (if v = 2 * d then j else 0) =
+      dOutCap d v + (if v = 2 * d + 1 then j else 0) := by
+  induction d generalizing j v with
+  | zero =>
+    have hj1 : j ≤ 1 := by simpa using hj
+    have hv2 : v = 0 ∨ v = 1 := by omega
+    rcases hv2 with rfl | rfl <;> (simp [dNetMass, dOutCap, dSrc, dDst, dCap, dFlow, dEdge]; try omega)
+  | succ d ih =>
+    have hpow : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
+    rw [dNetMass_succ, dOutCap_succ]
+    by_cases hv_old : v < 2 * d + 2
+    · by_cases hle : j ≤ 2 ^ d
+      · have hih := ih j hle v hv_old
+        simp only [hle, ↓reduceIte]
+        split_ifs at hih ⊢ <;> omega
+      · have hih := ih (2 ^ (d + 1) - j) (by omega) v hv_old
+        simp only [hle, ↓reduceIte]
+        split_ifs at hih ⊢ <;> omega
+    · have hnet0 : dNetMass d j v = 0 := dNetMass_eq_zero_of_ge d j v (by omega)
+      have hnet0' : dNetMass d (2 ^ (d + 1) - j) v = 0 := dNetMass_eq_zero_of_ge d _ v (by omega)
+      have hout0 : dOutCap d v = 0 := dOutCap_eq_zero_of_ge d v (by omega)
+      rw [hout0]
+      split_ifs <;> simp only [hnet0, hnet0'] <;> omega
+
+lemma dOutCap_pos_of_lt_sink (d v : ℕ) (hv : v < 2 * d + 1) : 0 < dOutCap d v := by
+  induction d generalizing v with
+  | zero =>
+    have : v = 0 := by omega
+    subst this
+    simp [dOutCap, dSrc, dCap, dEdge]
+  | succ d ih =>
+    rw [dOutCap_succ]
+    by_cases hv_lt : v < 2 * d + 1
+    · have := ih v hv_lt; omega
+    · have : v = 2 * d + 1 ∨ v = 2 * d + 2 := by omega
+      have hpos := Nat.two_pow_pos d
+      rcases this with rfl | rfl <;> split_ifs <;> omega
+
+/-- Unnormalized defender target weight `raw_q(v)` of the embedded game `expGame d`. -/
+def expRawQ (d : ℕ) (v : Fin (2 * d + 2)) : ℕ :=
+  dOutCap d v.val + (if v.val = 2 * d + 1 then 2 ^ d else 0)
+
+lemma expRawQ_pos (d : ℕ) (v : Fin (2 * d + 2)) : 0 < expRawQ d v := by
+  unfold expRawQ
+  by_cases hv : v.val < 2 * d + 1
+  · have := dOutCap_pos_of_lt_sink d v.val hv; omega
+  · have : v.val = 2 * d + 1 := by omega
+    simp [this, Nat.two_pow_pos d]
+
+/-- Unnormalized attacker type mass `raw_p(θ)` for `θ : Fin (4*d + 2)` (`4*d + 1` edges + bypass). -/
+def expRawP (d : ℕ) (θ : Fin (4 * d + 2)) : ℕ :=
+  if h : θ.val < 4 * d + 1 then dCap d ⟨θ.val, h⟩ else 2 ^ d
+
+lemma expRawP_pos (d : ℕ) (θ : Fin (4 * d + 2)) : 0 < expRawP d θ := by
+  unfold expRawP
+  split_ifs with h
+  · exact (dEdge_bounds d ⟨θ.val, h⟩).2.2.2
+  · exact Nat.two_pow_pos d
+
+def expTotalMass (d : ℕ) : ℕ := ∑ θ : Fin (4 * d + 2), expRawP d θ
+
+lemma expTotalMass_pos (d : ℕ) : 0 < expTotalMass d := by
+  unfold expTotalMass
+  exact Finset.sum_pos (fun θ _ => expRawP_pos d θ) Finset.univ_nonempty
+
+/-- Rational scaling parameters for `expGame d`:
+  `D = 2^(d+2)`, `ε = 1 / ((2*d + 2) * D^2)`. -/
+def expD (d : ℕ) : ℚ := (2 ^ (d + 2) : ℕ)
+def expEps (d : ℕ) : ℚ := 1 / (((2 * d + 2 : ℕ) : ℚ) * expD d * expD d)
+
+lemma expD_pos (d : ℕ) : 0 < expD d := by
+  unfold expD; positivity
+
+lemma expEps_pos (d : ℕ) : 0 < expEps d := by
+  unfold expEps
+  have h1 : (0 : ℚ) < ((2 * d + 2 : ℕ) : ℚ) := by positivity
+  have h2 := expD_pos d
+  positivity
+
+/-- Explicit `O(d)`-bit Bayesian simple security game `expGame d` (`m = 2d+2`, `k = 4d+2`)
+with ONLY ONE non-unit slope entry (`θ = 4d+1`, `t = 2d+1`, `b = 1 + ε * D`). -/
+def expGame (d : ℕ) : SecurityGame (2 * d + 2) (4 * d + 2) where
+  w t := (expTotalMass d : ℚ) / (expRawQ d t : ℚ)
+  p θ := (expRawP d θ : ℚ) / (expTotalMass d : ℚ)
+  a θ t :=
+    if h : θ.val < 4 * d + 1 then
+      let e : Fin (4 * d + 1) := ⟨θ.val, h⟩
+      if t.val = dSrc d e then 10
+      else if t.val = dDst d e then 10 - expEps d * (dCost d e : ℚ)
+      else 10 - expEps d * ((2 ^ (d + 4) : ℕ) : ℚ)
+    else
+      if t.val = 2 * d then 10
+      else if t.val = 2 * d + 1 then 10 + expEps d
+      else 10 - expEps d * ((2 ^ (d + 4) : ℕ) : ℚ)
+  b θ t :=
+    if θ.val = 4 * d + 1 ∧ t.val = 2 * d + 1 then 1 + expEps d * expD d else 1
+  hw t := div_pos (Nat.cast_pos.mpr (expTotalMass_pos d)) (Nat.cast_pos.mpr (expRawQ_pos d t))
+  hp θ := div_pos (Nat.cast_pos.mpr (expRawP_pos d θ)) (Nat.cast_pos.mpr (expTotalMass_pos d))
+  hp_sum := by
+    rw [← Finset.sum_div]
+    have hpos : (expTotalMass d : ℚ) ≠ 0 := ne_of_gt (Nat.cast_pos.mpr (expTotalMass_pos d))
+    have hsum : (∑ θ : Fin (4 * d + 2), (expRawP d θ : ℚ)) = (expTotalMass d : ℚ) := by
+      unfold expTotalMass; push_cast; rfl
+    rw [hsum, div_self hpos]
+  hb θ t := by
+    split_ifs
+    · have h1 := expEps_pos d; have h2 := expD_pos d; positivity
+    · norm_num
+
+/-- Exact rational equilibrium coverage `c^(j)` of `expGame d` at step `j ≤ 2^d`. -/
+def expTau (d j : ℕ) : ℚ := ((2 * j : ℚ) * (1 + expEps d * expD d) + 1) / expD d
+
+def expCov (d j : ℕ) (v : Fin (2 * d + 2)) : ℚ :=
+  expTau d j - expEps d * (dPot d j v : ℚ)
+
+/-- Exact rational equilibrium attacker strategy `x^(j)` of `expGame d` at step `j ≤ 2^d`. -/
+def expAtk (d j : ℕ) (θ : Fin (4 * d + 2)) (t : Fin (2 * d + 2)) : ℚ :=
+  if h : θ.val < 4 * d + 1 then
+    let e : Fin (4 * d + 1) := ⟨θ.val, h⟩
+    if t.val = dSrc d e then ((dCap d e - dFlow d j e : ℕ) : ℚ) / (dCap d e : ℚ)
+    else if t.val = dDst d e then (dFlow d j e : ℚ) / (dCap d e : ℚ)
+    else 0
+  else
+    if t.val = 2 * d then (j : ℚ) / ((2 ^ d : ℕ) : ℚ)
+    else if t.val = 2 * d + 1 then ((2 ^ d - j : ℕ) : ℚ) / ((2 ^ d : ℕ) : ℚ)
+    else 0
+
+lemma expCov_bounds (d j : ℕ) (hj : j ≤ 2 ^ d) (v : Fin (2 * d + 2)) :
+    0 < expCov d j v ∧ expCov d j v < 1 := by
+  have hD_pos : 0 < expD d := expD_pos d
+  have heps_pos : 0 < expEps d := expEps_pos d
+  have hpot_le : (dPot d j v : ℚ) ≤ (2 * j : ℚ) := by
+    exact_mod_cast dPot_le d j hj v
+  have hj_le : (j : ℚ) ≤ (2 ^ d : ℚ) := by exact_mod_cast hj
+  have hD_eq : expD d = 4 * (2 ^ d : ℚ) := by
+    unfold expD; push_cast; ring
+  have hm_ge : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) := by
+    have : 2 ≤ 2 * d + 2 := by omega
+    exact_mod_cast this
+  have hD_ge : (4 : ℚ) ≤ expD d := by
+    rw [hD_eq]
+    have h1 : (1 : ℚ) ≤ (2 ^ d : ℚ) := one_le_pow₀ (by norm_num)
+    linarith
+  have hepsD_le : expEps d * expD d ≤ 1 / 8 := by
+    unfold expEps
+    have hD_ne : expD d ≠ 0 := ne_of_gt hD_pos
+    have hrew : 1 / (((2 * d + 2 : ℕ) : ℚ) * expD d * expD d) * expD d =
+        1 / (((2 * d + 2 : ℕ) : ℚ) * expD d) := by field_simp
+    rw [hrew, div_le_div_iff₀ (by positivity) (by norm_num)]
+    nlinarith
+  constructor
+  · -- 0 < expCov d j v
+    unfold expCov expTau
+    have h1 : expEps d * (dPot d j v : ℚ) ≤ (2 * j : ℚ) * expEps d := by
+      nlinarith
+    have h2 : (2 * j : ℚ) * expEps d = ((2 * j : ℚ) * (expEps d * expD d)) / expD d := by
+      field_simp
+    have h3 : ((2 * j : ℚ) * (expEps d * expD d)) / expD d <
+        ((2 * j : ℚ) * (1 + expEps d * expD d) + 1) / expD d := by
+      apply div_lt_div_of_pos_right _ hD_pos
+      have hj0 : (0 : ℚ) ≤ (j : ℚ) := Nat.cast_nonneg j
+      linarith
+    linarith
+  · -- expCov d j v < 1
+    unfold expCov expTau
+    have hpot_nn : (0 : ℚ) ≤ expEps d * (dPot d j v : ℚ) := by positivity
+    have htau_lt : ((2 * j : ℚ) * (1 + expEps d * expD d) + 1) / expD d < 1 := by
+      rw [div_lt_one hD_pos]
+      have h2j : (2 * j : ℚ) ≤ expD d / 2 := by linarith
+      nlinarith
+    linarith
+
+/-- Helper: exact sum of `expAtk` over all targets `t` equals `1`. -/
+lemma expAtk_sum (d j : ℕ) (hj : j ≤ 2 ^ d) (θ : Fin (4 * d + 2)) :
+    ∑ t : Fin (2 * d + 2), expAtk d j θ t = 1 := by
+  unfold expAtk
+  split_ifs with h
+  · set e : Fin (4 * d + 1) := ⟨θ.val, h⟩
+    have ⟨hs, hd, hne, hcap_pos⟩ := dEdge_bounds d e
+    have hfl_le : dFlow d j e ≤ dCap d e := dFlow_le_cap d j hj e
+    let sFin : Fin (2 * d + 2) := ⟨dSrc d e, hs⟩
+    let dFin : Fin (2 * d + 2) := ⟨dDst d e, hd⟩
+    have hsd_ne : sFin ≠ dFin := fun heq => hne (congrArg Fin.val heq)
+    have hsum : ∑ t : Fin (2 * d + 2),
+        (if t.val = dSrc d e then ((dCap d e - dFlow d j e : ℕ) : ℚ) / (dCap d e : ℚ)
+         else if t.val = dDst d e then (dFlow d j e : ℚ) / (dCap d e : ℚ)
+         else 0) =
+        ((dCap d e - dFlow d j e : ℕ) : ℚ) / (dCap d e : ℚ) +
+          (dFlow d j e : ℚ) / (dCap d e : ℚ) := by
+      rw [← Finset.add_sum_erase _ _ (Finset.mem_univ sFin)]
+      have hs_val : sFin.val = dSrc d e := rfl
+      simp only [hs_val, ↓reduceIte]
+      congr 1
+      rw [Finset.sum_eq_single dFin]
+      · simp [dFin, show dDst d e ≠ dSrc d e from Ne.symm hne]
+      · intro t ht htd
+        have hts : t ≠ sFin := (Finset.mem_erase.mp ht).1
+        have ht1 : t.val ≠ dSrc d e := fun hv => hts (Fin.ext hv)
+        have ht2 : t.val ≠ dDst d e := fun hv => htd (Fin.ext hv)
+        simp [ht1, ht2]
+      · intro hnot
+        exact absurd (Finset.mem_erase.mpr ⟨Ne.symm hsd_ne, Finset.mem_univ _⟩) hnot
+    rw [hsum, ← add_div]
+    have hcap_ne : (dCap d e : ℚ) ≠ 0 := ne_of_gt (Nat.cast_pos.mpr hcap_pos)
+    have hnat : ((dCap d e - dFlow d j e : ℕ) : ℚ) + (dFlow d j e : ℚ) = (dCap d e : ℚ) := by
+      exact_mod_cast Nat.sub_add_cancel hfl_le
+    rw [hnat, div_self hcap_ne]
+  · let sFin : Fin (2 * d + 2) := ⟨2 * d, by omega⟩
+    let tFin : Fin (2 * d + 2) := ⟨2 * d + 1, by omega⟩
+    have hst_ne : sFin ≠ tFin := by
+      intro heq
+      have hval : (2 * d : ℕ) = 2 * d + 1 := congrArg Fin.val heq
+      omega
+    have hsum : ∑ t : Fin (2 * d + 2),
+        (if t.val = 2 * d then (j : ℚ) / ((2 ^ d : ℕ) : ℚ)
+         else if t.val = 2 * d + 1 then ((2 ^ d - j : ℕ) : ℚ) / ((2 ^ d : ℕ) : ℚ)
+         else 0) =
+        (j : ℚ) / ((2 ^ d : ℕ) : ℚ) + ((2 ^ d - j : ℕ) : ℚ) / ((2 ^ d : ℕ) : ℚ) := by
+      rw [← Finset.add_sum_erase _ _ (Finset.mem_univ sFin)]
+      simp only [sFin, ↓reduceIte]
+      congr 1
+      rw [Finset.sum_eq_single tFin]
+      · simp [tFin]
+      · intro t ht htt
+        have hts : t ≠ sFin := (Finset.mem_erase.mp ht).1
+        have ht1 : t.val ≠ 2 * d := fun hv => hts (Fin.ext hv)
+        have ht2 : t.val ≠ 2 * d + 1 := fun hv => htt (Fin.ext hv)
+        simp [ht1, ht2]
+      · intro hnot
+        exact absurd (Finset.mem_erase.mpr ⟨Ne.symm hst_ne, Finset.mem_univ _⟩) hnot
+    rw [hsum, ← add_div]
+    have h2_ne : ((2 ^ d : ℕ) : ℚ) ≠ 0 := ne_of_gt (Nat.cast_pos.mpr (Nat.two_pow_pos d))
+    have hnat : (j : ℚ) + ((2 ^ d - j : ℕ) : ℚ) = ((2 ^ d : ℕ) : ℚ) := by
+      exact_mod_cast Nat.add_sub_of_le hj
+    rw [hnat, div_self h2_ne]
+
+/-- Exact defender marginal gain equals `1` on EVERY target `t` for EVERY `j ≤ 2^d`! -/
+lemma expGame_defGain_eq_one (d j : ℕ) (hj : j ≤ 2 ^ d) (t : Fin (2 * d + 2)) :
+    defGain (expGame d) (expAtk d j) t = 1 := by
+  unfold defGain atkMass expGame
+  simp only
+  have hsplit : ∑ θ : Fin (4 * d + 2),
+      ((expRawP d θ : ℚ) / (expTotalMass d : ℚ)) * expAtk d j θ t =
+      ((∑ θ : Fin (4 * d + 1),
+          (expRawP d ⟨θ.val, by omega⟩ : ℚ) * expAtk d j ⟨θ.val, by omega⟩ t) +
+       (expRawP d ⟨4 * d + 1, by omega⟩ : ℚ) * expAtk d j ⟨4 * d + 1, by omega⟩ t) /
+      (expTotalMass d : ℚ) := by
+    have h1 : ∀ θ : Fin (4 * d + 2),
+        ((expRawP d θ : ℚ) / (expTotalMass d : ℚ)) * expAtk d j θ t =
+        ((expRawP d θ : ℚ) * expAtk d j θ t) / (expTotalMass d : ℚ) := fun θ => div_mul_eq_mul_div _ _ _
+    simp_rw [h1]
+    rw [Fin.sum_univ_castSucc (n := 4 * d + 1), ← Finset.sum_div, ← add_div]
+    rfl
+  rw [hsplit]
+  have hmain : ∑ e : Fin (4 * d + 1),
+      (expRawP d ⟨e.val, by omega⟩ : ℚ) * expAtk d j ⟨e.val, by omega⟩ t =
+      (dNetMass d j t.val : ℚ) := by
+    unfold dNetMass
+    rw [Nat.cast_sum]
+    refine Finset.sum_congr rfl fun e _ => ?_
+    push_cast
+    have hne := (dEdge_bounds d e).2.2.1
+    have hcap_ne : (dCap d e : ℚ) ≠ 0 :=
+      ne_of_gt (Nat.cast_pos.mpr (dEdge_bounds d e).2.2.2)
+    simp only [expRawP, expAtk, e.isLt, ↓reduceDIte]
+    by_cases h1 : t.val = dSrc d e
+    · have h2 : dDst d e ≠ dSrc d e := Ne.symm hne
+      simp [h1, h2]
+      field_simp
+    · by_cases h2 : t.val = dDst d e
+      · simp [h2, hne, Ne.symm hne]
+        field_simp
+      · have h1' : dSrc d e ≠ t.val := Ne.symm h1
+        have h2' : dDst d e ≠ t.val := Ne.symm h2
+        simp [h1, h2, h1', h2']
+  have hbyp : (expRawP d ⟨4 * d + 1, by omega⟩ : ℚ) * expAtk d j ⟨4 * d + 1, by omega⟩ t =
+      ((if t.val = 2 * d then j else 0) + (if t.val = 2 * d + 1 then 2 ^ d - j else 0) : ℕ) := by
+    have h2_ne : ((2 ^ d : ℕ) : ℚ) ≠ 0 := ne_of_gt (Nat.cast_pos.mpr (Nat.two_pow_pos d))
+    simp only [expRawP, expAtk, lt_self_iff_false, ↓reduceDIte]
+    by_cases h1 : t.val = 2 * d
+    · simp [h1]; field_simp
+    · by_cases h2 : t.val = 2 * d + 1
+      · simp [h2]; field_simp
+      · simp [h1, h2]
+  rw [hmain, hbyp]
+  have hcons := dFlow_conservation d j hj t.val t.isLt
+  have htot_eq : (dNetMass d j t.val : ℚ) +
+      (((if t.val = 2 * d then j else 0) + (if t.val = 2 * d + 1 then 2 ^ d - j else 0) : ℕ) : ℚ) =
+      (expRawQ d t : ℚ) := by
+    unfold expRawQ
+    exact_mod_cast (by
+      split_ifs at hcons ⊢ <;> omega :
+        dNetMass d j t.val +
+          ((if t.val = 2 * d then j else 0) + (if t.val = 2 * d + 1 then 2 ^ d - j else 0)) =
+          dOutCap d t.val + if t.val = 2 * d + 1 then 2 ^ d else 0)
+  rw [htot_eq]
+  have hq_ne : (expRawQ d t : ℚ) ≠ 0 := ne_of_gt (Nat.cast_pos.mpr (expRawQ_pos d t))
+  have hm_ne : (expTotalMass d : ℚ) ≠ 0 := ne_of_gt (Nat.cast_pos.mpr (expTotalMass_pos d))
+  field_simp
+
+/-- **Theorem 3(a) (Exact Exponential Equilibrium Family)**: For EVERY `d : ℕ` and EVERY `j ≤ 2^d`,
+`(expCov d j, expAtk d j)` is an EXACT rational `1`-equilibrium of `expGame d` with strictly
+interior coverages `0 < expCov d j v < 1`. -/
+theorem expGame_exact_BNE (d j : ℕ) (hj : j ≤ 2 ^ d) :
+    IsLambdaBNE (expGame d) 1 (expCov d j) (expAtk d j) where
+  hc_nonneg t := le_of_lt (expCov_bounds d j hj t).1
+  hc_le_one t := le_of_lt (expCov_bounds d j hj t).2
+  hx_nonneg θ t := by
+    unfold expAtk
+    split_ifs <;> positivity
+  hx_sum θ := expAtk_sum d j hj θ
+  hdef_lo t _ := le_of_eq (expGame_defGain_eq_one d j hj t).symm
+  hdef_hi t _ := le_of_eq (expGame_defGain_eq_one d j hj t)
+  hatk_br θ t s hxpos := by
+    have heps_pos : 0 < expEps d := expEps_pos d
+    have hD_pos : 0 < expD d := expD_pos d
+    have hj_le : (j : ℚ) ≤ (2 ^ d : ℚ) := by exact_mod_cast hj
+    have hpot_s : (dPot d j s : ℚ) ≤ (2 * j : ℚ) := by exact_mod_cast dPot_le d j hj s
+    have hpot_t : (dPot d j t : ℚ) ≤ (2 * j : ℚ) := by exact_mod_cast dPot_le d j hj t
+    have hpot_s_bound : (dPot d j s : ℚ) ≤ (2 ^ (d + 1) : ℚ) := by
+      have : (2 * j : ℚ) ≤ (2 ^ (d + 1) : ℚ) := by rw [pow_succ]; linarith
+      linarith
+    have hbig : ((2 ^ (d + 1) : ℕ) : ℚ) + ((2 ^ d : ℕ) : ℚ) ≤ ((2 ^ (d + 4) : ℕ) : ℚ) := by
+      push_cast
+      have h1 : (0 : ℚ) < (2 ^ d : ℚ) := by positivity
+      have : (2 : ℚ) ^ (d + 1) = 2 * 2 ^ d := by ring
+      have : (2 : ℚ) ^ (d + 4) = 16 * 2 ^ d := by ring
+      linarith
+    by_cases hθ : θ.val < 4 * d + 1
+    · -- Network edge e = (u, v) of G_d: b[θ, ·] ≡ 1 identically!
+      set e : Fin (4 * d + 1) := ⟨θ.val, hθ⟩
+      have hne := (dEdge_bounds d e).2.2.1
+      have hcost_le : (dCost d e : ℚ) ≤ ((2 ^ d : ℕ) : ℚ) := by exact_mod_cast dEdge_cost_le d e
+      have hcs := dFlow_complementary_slackness d j hj e
+      have hb_all : ∀ r : Fin (2 * d + 2), (expGame d).b θ r = 1 := by
+        intro r; simp [expGame, show θ.val ≠ 4 * d + 1 by omega]
+      have hutil_src : ∀ r : Fin (2 * d + 2), r.val = dSrc d e →
+          atkUtil (expGame d) (expCov d j) θ r =
+            10 - expTau d j + expEps d * (dPot d j r : ℚ) := by
+        intro r hr; unfold atkUtil expCov; rw [hb_all r]
+        dsimp [expGame]; simp [hθ, e, hr]; ring
+      have hutil_dst : ∀ r : Fin (2 * d + 2), r.val = dDst d e →
+          atkUtil (expGame d) (expCov d j) θ r =
+            10 - expTau d j + expEps d * ((dPot d j r : ℚ) - (dCost d e : ℚ)) := by
+        intro r hr
+        unfold atkUtil expCov; rw [hb_all r]
+        dsimp [expGame]; simp [hθ, e, hr, Ne.symm hne]; ring
+      have hutil_other : ∀ r : Fin (2 * d + 2), r.val ≠ dSrc d e → r.val ≠ dDst d e →
+          atkUtil (expGame d) (expCov d j) θ r =
+            10 - expTau d j + expEps d * ((dPot d j r : ℚ) - ((2 ^ (d + 4) : ℕ) : ℚ)) := by
+        intro r h1 h2; unfold atkUtil expCov; rw [hb_all r]
+        dsimp [expGame]; simp [hθ, e, h1, h2]; ring
+      -- Determine whether t = src or t = dst from hxpos
+      have ht_cases : (t.val = dSrc d e ∧ dFlow d j e < dCap d e) ∨
+          (t.val = dDst d e ∧ 0 < dFlow d j e) := by
+        simp only [expAtk, hθ, ↓reduceDIte] at hxpos
+        split_ifs at hxpos with ht1 ht2
+        · left
+          refine ⟨ht1, ?_⟩
+          have hpos_num : (0 : ℚ) < ((dCap d e - dFlow d j e : ℕ) : ℚ) := by
+            by_contra hle; push Not at hle
+            have h0 : ((dCap d e - dFlow d j e : ℕ) : ℚ) = 0 :=
+              le_antisymm hle (Nat.cast_nonneg _)
+            rw [h0, zero_div] at hxpos; exact lt_irrefl 0 hxpos
+          have : 0 < dCap d e - dFlow d j e := by exact_mod_cast hpos_num
+          omega
+        · right
+          refine ⟨ht2, ?_⟩
+          have hpos_num : (0 : ℚ) < (dFlow d j e : ℚ) := by
+            by_contra hle; push Not at hle
+            have h0 : (dFlow d j e : ℚ) = 0 := le_antisymm hle (Nat.cast_nonneg _)
+            rw [h0, zero_div] at hxpos; exact lt_irrefl 0 hxpos
+          exact_mod_cast hpos_num
+        · exact absurd hxpos (lt_irrefl 0)
+      rcases ht_cases with ⟨ht_src, hfl_lt⟩ | ⟨ht_dst, hfl_pos⟩
+      · rw [hutil_src t ht_src]
+        have ht_eq : t = ⟨dSrc d e, (dEdge_bounds d e).1⟩ := Fin.ext ht_src
+        by_cases hs1 : s.val = dSrc d e
+        · rw [hutil_src s hs1, Fin.ext (hs1.trans ht_src.symm)]
+        · by_cases hs2 : s.val = dDst d e
+          · rw [hutil_dst s hs2]
+            have hs_eq : s = ⟨dDst d e, (dEdge_bounds d e).2.1⟩ := Fin.ext hs2
+            have hle_nat := hcs.1 hfl_lt
+            have hle_q : (dPot d j s : ℚ) ≤ (dCost d e : ℚ) + (dPot d j t : ℚ) := by
+              rw [hs_eq, ht_eq]; exact_mod_cast hle_nat
+            nlinarith
+          · rw [hutil_other s hs1 hs2]
+            have hp0 : (0 : ℚ) ≤ (dPot d j t : ℚ) := Nat.cast_nonneg _
+            have h1 : (dPot d j s : ℚ) - ((2 ^ (d + 4) : ℕ) : ℚ) ≤ 0 := by
+              have : ((2 ^ (d + 1) : ℕ) : ℚ) = (2 ^ (d + 1) : ℚ) := by push_cast; rfl
+              have h2d_nn : (0 : ℚ) ≤ ((2 ^ d : ℕ) : ℚ) := Nat.cast_nonneg _
+              linarith
+            nlinarith
+      · rw [hutil_dst t ht_dst]
+        have ht_eq : t = ⟨dDst d e, (dEdge_bounds d e).2.1⟩ := Fin.ext ht_dst
+        by_cases hs1 : s.val = dSrc d e
+        · rw [hutil_src s hs1]
+          have hs_eq : s = ⟨dSrc d e, (dEdge_bounds d e).1⟩ := Fin.ext hs1
+          have hle_nat := hcs.2 hfl_pos
+          have hle_q : (dCost d e : ℚ) + (dPot d j s : ℚ) ≤ (dPot d j t : ℚ) := by
+            rw [hs_eq, ht_eq]; exact_mod_cast hle_nat
+          nlinarith
+        · by_cases hs2 : s.val = dDst d e
+          · rw [hutil_dst s hs2, Fin.ext (hs2.trans ht_dst.symm)]
+          · rw [hutil_other s hs1 hs2]
+            have hp0 : (0 : ℚ) ≤ (dPot d j t : ℚ) := Nat.cast_nonneg _
+            have h1 : (dPot d j s : ℚ) - ((2 ^ (d + 4) : ℕ) : ℚ) ≤ -(dCost d e : ℚ) := by
+              have : ((2 ^ (d + 1) : ℕ) : ℚ) = (2 ^ (d + 1) : ℚ) := by push_cast; rfl
+              linarith
+            nlinarith
+    · -- Bypass edge θ = 4d + 1: EXACT identity U(byp, S) = U(byp, T) = 10 - expTau d j!
+      have hθ_eq : θ.val = 4 * d + 1 := by omega
+      have hutil_S : ∀ r : Fin (2 * d + 2), r.val = 2 * d →
+          atkUtil (expGame d) (expCov d j) θ r = 10 - expTau d j := by
+        intro r hr
+        have hpot0 : dPot d j r = 0 := by
+          have : r = ⟨2 * d, by omega⟩ := Fin.ext hr
+          rw [this]; exact dPot_source d j
+        unfold atkUtil expCov
+        dsimp [expGame]
+        simp [hθ, hr, hpot0]
+      have hutil_T : ∀ r : Fin (2 * d + 2), r.val = 2 * d + 1 →
+          atkUtil (expGame d) (expCov d j) θ r = 10 - expTau d j := by
+        intro r hr
+        have hpotT : dPot d j r = 2 * j := by
+          have : r = ⟨2 * d + 1, by omega⟩ := Fin.ext hr
+          rw [this]; exact dPot_sink d j
+        unfold atkUtil expCov expTau
+        dsimp [expGame]
+        simp [hθ_eq, hr, hpotT]
+        have hD_ne : expD d ≠ 0 := ne_of_gt hD_pos
+        field_simp
+        ring
+      have hutil_other : ∀ r : Fin (2 * d + 2), r.val ≠ 2 * d → r.val ≠ 2 * d + 1 →
+          atkUtil (expGame d) (expCov d j) θ r =
+            10 - expTau d j + expEps d * ((dPot d j r : ℚ) - ((2 ^ (d + 4) : ℕ) : ℚ)) := by
+        intro r h1 h2
+        unfold atkUtil expCov
+        dsimp [expGame]
+        simp [hθ, h1, h2]
+        ring
+      -- From hxpos, t must be 2*d or 2*d+1, so U(byp, t) = 10 - expTau d j!
+      have ht_util : atkUtil (expGame d) (expCov d j) θ t = 10 - expTau d j := by
+        simp only [expAtk, hθ, ↓reduceDIte] at hxpos
+        split_ifs at hxpos with ht1 ht2
+        · exact hutil_S t ht1
+        · exact hutil_T t ht2
+        · exact absurd hxpos (lt_irrefl 0)
+      rw [ht_util]
+      by_cases hs1 : s.val = 2 * d
+      · rw [hutil_S s hs1]
+      · by_cases hs2 : s.val = 2 * d + 1
+        · rw [hutil_T s hs2]
+        · rw [hutil_other s hs1 hs2]
+          have h1 : (dPot d j s : ℚ) - ((2 ^ (d + 4) : ℕ) : ℚ) ≤ 0 := by
+            have : ((2 ^ (d + 1) : ℕ) : ℚ) = (2 ^ (d + 1) : ℚ) := by push_cast; rfl
+            have h2d_nn : (0 : ℚ) ≤ ((2 ^ d : ℕ) : ℚ) := Nat.cast_nonneg _
+            linarith
+          nlinarith
+
+/-- **Theorem 3(b) (Strictly Increasing Budgets)**: Along the `2^d + 1` exact equilibria
+`(expCov d j, expAtk d j)` at constant `λ = 1`, the total coverage budget `∑ v, expCov d j v`
+is strictly increasing in `j`. -/
+theorem expGame_strictly_increasing_budget (d j : ℕ) (hj : j < 2 ^ d) :
+    ∑ v : Fin (2 * d + 2), expCov d j v < ∑ v : Fin (2 * d + 2), expCov d (j + 1) v := by
+  have hD_pos : 0 < expD d := expD_pos d
+  have heps_pos : 0 < expEps d := expEps_pos d
+  have hD_ne : expD d ≠ 0 := ne_of_gt hD_pos
+  have hm_pos : (0 : ℚ) < ((2 * d + 2 : ℕ) : ℚ) := by positivity
+  have hsum_eq : ∀ r : ℕ, ∑ v : Fin (2 * d + 2), expCov d r v =
+      ((2 * d + 2 : ℕ) : ℚ) * expTau d r - expEps d * ∑ v : Fin (2 * d + 2), (dPot d r v : ℚ) := by
+    intro r
+    unfold expCov
+    rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin, nsmul_eq_mul, ← Finset.mul_sum]
+  rw [hsum_eq j, hsum_eq (j + 1)]
+  have htau_diff : expTau d (j + 1) - expTau d j = 2 / expD d + 2 * expEps d := by
+    unfold expTau; push_cast; field_simp; ring
+  have hpot_nn : (0 : ℚ) ≤ ∑ v : Fin (2 * d + 2), (dPot d j v : ℚ) :=
+    Finset.sum_nonneg fun v _ => Nat.cast_nonneg _
+  have hpot_ub : ∑ v : Fin (2 * d + 2), (dPot d (j + 1) v : ℚ) ≤
+      ((2 * d + 2 : ℕ) : ℚ) * (expD d / 2) := by
+    have hD_eq : expD d = 4 * (2 ^ d : ℚ) := by unfold expD; push_cast; ring
+    have hle_each : ∀ v : Fin (2 * d + 2), (dPot d (j + 1) v : ℚ) ≤ expD d / 2 := by
+      intro v
+      have h1 : dPot d (j + 1) v ≤ 2 * (j + 1) := dPot_le d (j + 1) (by omega) v
+      have h2 : (dPot d (j + 1) v : ℚ) ≤ 2 * ((j + 1 : ℕ) : ℚ) := by exact_mod_cast h1
+      have h3 : ((j + 1 : ℕ) : ℚ) ≤ (2 ^ d : ℚ) := by exact_mod_cast (show j + 1 ≤ 2 ^ d by omega)
+      linarith
+    calc ∑ v : Fin (2 * d + 2), (dPot d (j + 1) v : ℚ)
+        ≤ ∑ _v : Fin (2 * d + 2), (expD d / 2) := Finset.sum_le_sum fun v _ => hle_each v
+      _ = ((2 * d + 2 : ℕ) : ℚ) * (expD d / 2) := by
+          rw [Finset.sum_const, Finset.card_fin, nsmul_eq_mul]
+  have heps_pot : expEps d * ∑ v : Fin (2 * d + 2), (dPot d (j + 1) v : ℚ) ≤ 1 / (2 * expD d) := by
+    calc expEps d * ∑ v : Fin (2 * d + 2), (dPot d (j + 1) v : ℚ)
+        ≤ expEps d * (((2 * d + 2 : ℕ) : ℚ) * (expD d / 2)) :=
+          mul_le_mul_of_nonneg_left hpot_ub (le_of_lt heps_pos)
+      _ = 1 / (2 * expD d) := by
+          unfold expEps
+          have hm_ne : ((2 * d + 2 : ℕ) : ℚ) ≠ 0 := ne_of_gt hm_pos
+          field_simp
+  have hmain_lb : 1 / (2 * expD d) < ((2 * d + 2 : ℕ) : ℚ) * (2 / expD d + 2 * expEps d) := by
+    have h1 : (2 : ℚ) ≤ ((2 * d + 2 : ℕ) : ℚ) := by
+      have : 2 ≤ 2 * d + 2 := by omega
+      exact_mod_cast this
+    have h2 : 1 / (2 * expD d) < 4 / expD d := by
+      rw [div_lt_div_iff₀ (by positivity) hD_pos]; linarith
+    have h3 : 4 / expD d ≤ ((2 * d + 2 : ℕ) : ℚ) * (2 / expD d) := by
+      have h4eq : (4 : ℚ) / expD d = 2 * (2 / expD d) := by ring
+      have h2pos : (0 : ℚ) < 2 / expD d := by positivity
+      rw [h4eq]
+      exact mul_le_mul_of_nonneg_right h1 (le_of_lt h2pos)
+    nlinarith
+  nlinarith
+
+lemma dSrc_zero (d : ℕ) : dSrc d ⟨0, by omega⟩ = 0 := by
+  induction d with
+  | zero => rfl
+  | succ d ih => simp [dSrc, dEdge]; exact ih
+
+lemma dDst_zero (d : ℕ) : dDst d ⟨0, by omega⟩ = 1 := by
+  induction d with
+  | zero => rfl
+  | succ d ih => simp [dDst, dEdge]; exact ih
+
+lemma dCap_zero (d : ℕ) : dCap d ⟨0, by omega⟩ = 1 := by
+  induction d with
+  | zero => rfl
+  | succ d ih => simp [dCap, dEdge]; exact ih
+
+/-- **Theorem 3(c) (Single-Type `2^d`-Flip Theorem)**: The single base attacker type `θ = 0`
+alternates deterministically between `0` and `1` on target `t = 1` across ALL `2^d + 1` equilibria! -/
+theorem expGame_base_type_flips (d j : ℕ) (hj : j ≤ 2 ^ d) :
+    expAtk d j ⟨0, by omega⟩ ⟨1, by omega⟩ = if j % 2 = 0 then 0 else 1 := by
+  have hfl := dFlow_base_parity d j hj
+  unfold expAtk
+  simp only [Nat.zero_lt_succ, ↓reduceDIte, dSrc_zero d, dDst_zero d, dCap_zero d, hfl,
+    show (1 : ℕ) ≠ 0 by omega, ↓reduceIte, Nat.cast_one, div_one]
+  have hmod : j % 2 = 0 ∨ j % 2 = 1 := Nat.mod_two_eq_zero_or_one j
+  rcases hmod with h0 | h1
+  · simp [h0]
+  · simp [h1]
+
+/-- **Theorem 3(d) (Rank-1 Plus Single Perturbed Entry)**: In `expGame d`, EVERY entry
+`(θ, t) ≠ (4d+1, 2d+1)` has unit slope `b θ t = 1`. -/
+theorem expGame_single_perturbed_slope (d : ℕ) (θ : Fin (4 * d + 2)) (t : Fin (2 * d + 2))
+    (hne : ¬(θ.val = 4 * d + 1 ∧ t.val = 2 * d + 1)) :
+    (expGame d).b θ t = 1 := by
+  simp [expGame, hne]
+
+/-! ## Section 5: Theorem 5 — M-Matrix `L₁`-Accretivity, Nonsingularity & `P_*(κ)` Obstruction -/
+
+/-- **Theorem 5(a) (`L₁`-Accretivity of Strictly Column-Diagonally Dominant M-Matrices)**:
+If `M` has nonpositive off-diagonals and positive column sums `∑ i, M i j = dbar j > 0`,
+then for EVERY vector `x : Fin m → ℝ`,
+  `∑ j, dbar j * |x j| ≤ ∑ i, |∑ j, M i j * x j|`.
+Equivalently, `‖D_bar M⁻¹‖₁ ≤ 1` (with equality on positive vectors) and `M` is nonsingular. -/
+theorem mMatrix_L1_accretive {m : ℕ} (M : Matrix (Fin m) (Fin m) ℝ) (dbar : Fin m → ℝ)
+    (hoff : ∀ i j, i ≠ j → M i j ≤ 0)
+    (hcol : ∀ j, ∑ i, M i j = dbar j)
+    (x : Fin m → ℝ) :
+    ∑ j, dbar j * |x j| ≤ ∑ i, |∑ j, M i j * x j| := by
+  let σ : Fin m → ℝ := fun i => if 0 ≤ x i then 1 else -1
+  have hσ_abs : ∀ i, |σ i| = 1 := by
+    intro i; simp only [σ]; split_ifs <;> norm_num
+  have hσ_mul : ∀ i, σ i * x i = |x i| := by
+    intro i; simp only [σ]; split_ifs with h
+    · rw [one_mul, abs_of_nonneg h]
+    · push Not at h; rw [neg_one_mul, abs_of_neg h]
+  have hσ_le : ∀ i j, σ i * x j ≤ |x j| := by
+    intro i j
+    calc σ i * x j ≤ |σ i * x j| := le_abs_self _
+      _ = |σ i| * |x j| := abs_mul _ _
+      _ = |x j| := by rw [hσ_abs i, one_mul]
+  have hstep1 : ∑ i, σ i * (∑ j, M i j * x j) ≤ ∑ i, |∑ j, M i j * x j| := by
+    refine Finset.sum_le_sum fun i _ => ?_
+    calc σ i * (∑ j, M i j * x j) ≤ |σ i * (∑ j, M i j * x j)| := le_abs_self _
+      _ = |σ i| * |∑ j, M i j * x j| := abs_mul _ _
+      _ = |∑ j, M i j * x j| := by rw [hσ_abs i, one_mul]
+  have hswap : ∑ i, σ i * (∑ j, M i j * x j) = ∑ j, ∑ i, M i j * (σ i * x j) := by
+    trans ∑ i, ∑ j, M i j * (σ i * x j)
+    · refine Finset.sum_congr rfl fun i _ => ?_
+      rw [Finset.mul_sum]
+      refine Finset.sum_congr rfl fun j _ => by ring
+    · exact Finset.sum_comm
+  have hstep2 : ∑ j, dbar j * |x j| ≤ ∑ j, ∑ i, M i j * (σ i * x j) := by
+    refine Finset.sum_le_sum fun j _ => ?_
+    rw [← hcol j, Finset.sum_mul]
+    refine Finset.sum_le_sum fun i _ => ?_
+    by_cases hij : i = j
+    · subst hij; rw [hσ_mul i]
+    · exact mul_le_mul_of_nonpos_left (hσ_le i j) (hoff i j hij)
+  linarith
+
+/-- Corollary: Every strictly column-diagonally dominant M-matrix is injective (nonsingular). -/
+theorem mMatrix_injective {m : ℕ} (M : Matrix (Fin m) (Fin m) ℝ) (dbar : Fin m → ℝ)
+    (hoff : ∀ i j, i ≠ j → M i j ≤ 0)
+    (hcol : ∀ j, ∑ i, M i j = dbar j)
+    (hdbar : ∀ j, 0 < dbar j)
+    {x : Fin m → ℝ} (hx : ∀ i, ∑ j, M i j * x j = 0) :
+    x = 0 := by
+  have hacc := mMatrix_L1_accretive M dbar hoff hcol x
+  simp only [hx, abs_zero, Finset.sum_const_zero] at hacc
+  funext j
+  have hnonneg : ∀ k ∈ (Finset.univ : Finset (Fin m)), 0 ≤ dbar k * |x k| :=
+    fun k _ => mul_nonneg (le_of_lt (hdbar k)) (abs_nonneg _)
+  have hzero : ∑ k, dbar k * |x k| = 0 := le_antisymm hacc (Finset.sum_nonneg hnonneg)
+  have hterm : dbar j * |x j| = 0 :=
+    (Finset.sum_eq_zero_iff_of_nonneg hnonneg).mp hzero j (Finset.mem_univ j)
+  rcases mul_eq_zero.mp hterm with h1 | h2
+  · exact absurd h1 (ne_of_gt (hdbar j))
+  · exact abs_eq_zero.mp h2
+
+/-- The gain-2 chain Jacobian matrix `J_chain m` (`m ≥ 2`):
+  `(J_chain x)_0 = x_0 - 2 x_1`,
+  `(J_chain x)_k = -x_{k-1} + 3 x_k - 2 x_{k+1}` for `0 < k < m - 1`,
+  `(J_chain x)_{m-1} = -x_{m-2} + 2 x_{m-1}`. -/
+def gain2ChainAction (m : ℕ) (x : Fin m → ℝ) (i : Fin m) : ℝ :=
+  (if h : 0 < i.val then -x ⟨i.val - 1, by omega⟩ else 0) +
+  ((if 0 < i.val then 2 else 0) + (if i.val + 1 < m then 1 else 0)) * x i +
+  (if h : i.val + 1 < m then -2 * x ⟨i.val + 1, h⟩ else 0)
+
+/-- **Theorem 5(b) (Exponential `P_*(κ)` Obstruction on the Gain-2 Chain)**:
+For EVERY `m ≥ 2`, on the gain-2 chain vector `x_k = 2^(m - 1 - k) + 1`, the action `y = J x`
+satisfies `y_0 = -1`, `y_{m-1} = +1`, and `y_k = 0` for all `0 < k < m - 1`!
+Consequently, `x_0 y_0 = -(2^(m-1) + 1)` while `x_{m-1} y_{m-1} = +2`, forcing the
+Kojima–Megiddo–Noma–Yoshise `P_*(κ)` parameter to satisfy `1 + 4κ ≥ (2^(m-1) + 1) / 2`
+(i.e. `κ ≥ (2^(m-1) - 1) / 8 = Ω(2^m)`). -/
+theorem gain2Chain_pStar_witness (m : ℕ) (hm : 2 ≤ m) :
+    let x : Fin m → ℝ := fun k => (2 : ℝ) ^ (m - 1 - k.val) + 1
+    let y : Fin m → ℝ := gain2ChainAction m x
+    x ⟨0, by omega⟩ * y ⟨0, by omega⟩ = -((2 : ℝ) ^ (m - 1) + 1) ∧
+    x ⟨m - 1, by omega⟩ * y ⟨m - 1, by omega⟩ = 2 ∧
+    (∀ i : Fin m, 0 < i.val → i.val + 1 < m → x i * y i = 0) := by
+  intro x y
+  refine ⟨?_, ?_, ?_⟩
+  · -- i = 0
+    have h1 : (1 : ℕ) < m := by omega
+    have hpow : (2 : ℝ) ^ (m - 1) = 2 * (2 : ℝ) ^ (m - 2) := by
+      have : m - 1 = (m - 2) + 1 := by omega
+      rw [this, pow_succ]; ring
+    simp only [y, gain2ChainAction, x, lt_self_iff_false, ↓reduceDIte, ↓reduceIte,
+      zero_add, h1, Nat.sub_zero]
+    have hsub : m - 1 - 1 = m - 2 := by omega
+    rw [hsub, hpow]
+    ring
+  · -- i = m - 1
+    have hpos : 0 < m - 1 := by omega
+    have hnotlt : ¬((m - 1) + 1 < m) := by omega
+    have hsub1 : m - 1 - (m - 1) = 0 := by omega
+    have hsub2 : m - 1 - (m - 1 - 1) = 1 := by omega
+    simp only [y, gain2ChainAction, x, hpos, hnotlt, ↓reduceDIte, ↓reduceIte, hsub1, hsub2]
+    norm_num
+  · -- interior 0 < i < m - 1
+    intro i hi1 hi2
+    have hsub_prev : m - 1 - (i.val - 1) = (m - 1 - (i.val + 1)) + 2 := by omega
+    have hsub_curr : m - 1 - i.val = (m - 1 - (i.val + 1)) + 1 := by omega
+    simp only [y, gain2ChainAction, x, hi1, hi2, ↓reduceDIte, ↓reduceIte]
+    rw [hsub_prev, hsub_curr, pow_succ, pow_succ]
+    ring
+
+/-! ## Section 6: Theorem 6 (Core Analytical Lemma) — Convex Log-Barrier Subgradient -/
+
+/-- The standard unit-interval log-barrier `h(c) = -log(c) - log(1 - c)`. -/
+noncomputable def logBarrier (c : ℝ) : ℝ := -Real.log c - Real.log (1 - c)
+
+/-- **Theorem 6 (Core Convex Barrier Subgradient Inequality)**:
+For any `c, c₀ ∈ (0, 1)`,
+  `logBarrier c - logBarrier c₀ ≤ (c - c₀) * (1 / (1 - c) - 1 / c)`.
+This is the exact non-negativity/upper-bound step (`-η (c - c₀) h'(c) ≤ η (h(c₀) - h(c))`)
+that eliminates barrier blowup near `{0, 1}` in the Gibbs–barrier proof of Theorem 6. -/
+theorem logBarrier_convex_subgradient {c c₀ : ℝ}
+    (hc0 : 0 < c) (hc1 : c < 1) (h0 : 0 < c₀) (h1 : c₀ < 1) :
+    logBarrier c - logBarrier c₀ ≤ (c - c₀) * (1 / (1 - c) - 1 / c) := by
+  have h1c : 0 < 1 - c := sub_pos.mpr hc1
+  have h1c0 : 0 < 1 - c₀ := sub_pos.mpr h1
+  have hlog1 : Real.log (c₀ / c) ≤ c₀ / c - 1 :=
+    Real.log_le_sub_one_of_pos (div_pos h0 hc0)
+  have hlog2 : Real.log ((1 - c₀) / (1 - c)) ≤ (1 - c₀) / (1 - c) - 1 :=
+    Real.log_le_sub_one_of_pos (div_pos h1c0 h1c)
+  rw [Real.log_div (ne_of_gt h0) (ne_of_gt hc0)] at hlog1
+  rw [Real.log_div (ne_of_gt h1c0) (ne_of_gt h1c)] at hlog2
+  have hrhs : (c₀ / c - 1) + ((1 - c₀) / (1 - c) - 1) =
+      (c - c₀) * (1 / (1 - c) - 1 / c) := by
+    have hc_ne : c ≠ 0 := ne_of_gt hc0
+    have h1c_ne : 1 - c ≠ 0 := ne_of_gt h1c
+    field_simp
+    ring
+  unfold logBarrier
+  linarith
+
+end BayesianSecurityGames
+
+#print axioms BayesianSecurityGames.lambda_monotonicity
+#print axioms BayesianSecurityGames.cycle_potential_strict_decrease
+#print axioms BayesianSecurityGames.expGame_exact_BNE
+#print axioms BayesianSecurityGames.expGame_strictly_increasing_budget
+#print axioms BayesianSecurityGames.expGame_base_type_flips
+#print axioms BayesianSecurityGames.mMatrix_L1_accretive
+#print axioms BayesianSecurityGames.mMatrix_injective
+#print axioms BayesianSecurityGames.gain2Chain_pStar_witness
+#print axioms BayesianSecurityGames.logBarrier_convex_subgradient

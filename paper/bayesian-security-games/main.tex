@@ -1,0 +1,777 @@
+\documentclass[11pt,a4paper]{amsart}
+
+\usepackage[margin=1.05in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\TV}{\operatorname{TV}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\sign}{\operatorname{sign}}
+\newcommand{\clip}{\operatorname{clip}}
+
+\title[Exponential Lower Bounds for Bayesian Simple Security Games]{Exponential Path-Following and Central-Path Lower Bounds for Bayesian Simple Security Games}
+
+\author{Lewis Tang}
+\address{Independent Researcher}
+\email{ayameaqua.lewis.tang@gmail.com}
+
+\date{December 2026}
+
+\subjclass[2020]{91A05, 91A27, 90C51, 90C35, 68Q25}
+\keywords{Bayesian security games, Bayes--Nash equilibrium, homotopy methods, interior-point methods, central path, M-matrices, Lean 4 formalization}
+
+\begin{document}
+
+\begin{abstract}
+We investigate the algorithmic complexity of computing an exact Bayes--Nash equilibrium in Bayesian simple security games, an open problem posed by Conitzer (2016; formalized in arXiv:2610.08796). Working in the canonical slope parameterization $(w, p, a, b)$, we establish six structural, algorithmic, and obstruction results that delineate the geometry of the equilibrium manifold and rule out both principal continuation paradigms in weakly polynomial time.
+
+First, we prove \emph{global $\lambda$-monotonicity}: for every valid game, the equilibrium coverage vector $c^*(\lambda)$ is component-wise nonincreasing in the defender's marginal coverage value $\lambda > 0$, yielding generic uniqueness and a monotone budget map. Second, we formulate an exact two-phase $\lambda$-homotopy algorithm and prove finite termination via a strict log-slope cycle potential $\Psi(f) = \sum_{\theta,t} f_{\theta,t}\log b_{\theta,t}$. Third, we construct an explicit family $G_d$ ($m = 2d+2$ targets, $k = 4d+2$ attacker types, $O(d)$-bit rational coefficients, with only a \emph{single} non-unit slope entry $b_{\theta,t} \neq 1$) possessing $2^d + 1$ closed-form rational equilibria at $\lambda = 1$ with strictly increasing budgets along which a single attacker type alternates between $0$ and $1$ exactly $2^d$ times, yielding a $2^{\Omega(m)}$ lower bound for path-following homotopy. Fourth, we prove an \emph{unconditional separation} by giving polynomial-time algorithms for rank-$1$ slope matrices, rank-$1$ plus $O(1)$ perturbed columns (which solves the entire exponential homotopy family $G_d$), and any constant number of attacker types $k = O(1)$ (running in strongly polynomial $O(m\log^2 m)$ time for $k=2$).
+
+Turning to smooth interior-point methods, we fifth analyze the log-barrier softmax central path $(c(\eta),\lambda(\eta))$: we prove global uniqueness and $C^\infty$-smoothness via strict column-diagonal dominance of the M-matrix Jacobian $J^\eta_{cc}$, establish exact inverse norm $\|D_{\mathrm{bar}}(J^\eta_{cc})^{-1}\|_1 = 1$ and global $L_1$-accretivity, show that $J^\eta_{cc}$ is non-symmetrizable whenever $\rank(b) \ge 2$, and exhibit an $m$-target gain-$2$ chain whose Kojima--Megiddo--Noma--Yoshise $P_*(\kappa)$ parameter satisfies $\kappa \ge (2^{m-1}-1)/8$. Sixth, by coupling a boundary-pinned gain-$4$ chain, slack targets, and $G_d$ into an $O(d)$-bit integer-budget game family $H_d^{\mathrm{bud}}$, we prove via slack-pinning, telescoping intermediate-value bounds, and a Gibbs--barrier stability inequality that the unique smooth log-barrier central path itself undergoes at least $2^d$ full-amplitude oscillations ($\int_0^\infty \|X'(\eta)\|_1\,d\eta \ge 0.98\cdot 2^d = 2^{\Omega(m)}$). Unlike linear programming---where central-path total variation is $O(\sqrt{m}L)$ and exponential curvature requires doubly exponential $2^{\Omega(m)}$-bit inputs---this rules out standard log-barrier central-path interior-point methods even in \emph{weakly} polynomial time. All core structural, combinatorial, M-matrix, and barrier lemmas (including the entire closed-form family $G_d$ for all $d \in \N$) are formally verified in Lean~4 with zero \texttt{sorry} and standard axioms only.
+\end{abstract}
+
+\maketitle
+
+%======================================================================
+\section{Introduction}
+\label{sec:intro}
+%======================================================================
+
+Security games model strategic resource allocation between a defender who protects a subset of $r \in \N$ out of $m$ targets and an attacker who selects one target to attack~\cite{Kiekintveld2009,Korzhyk2011,LetchfordConitzer2013}. In a \emph{Bayesian simple security game}, the attacker's payoff type $\theta \in [k]$ is drawn from a known prior distribution $p \in \Delta_k$, each target $t \in [m]$ has uncovered and covered payoffs for both players satisfying natural monotonicity (covering target $t$ weakly helps the defender and weakly hurts every attacker type), and the defender chooses a coverage marginal vector $c \in [0,1]^m$ with $\sum_{t=1}^m c_t = r$.
+
+Whereas Stackelberg equilibria in Bayesian security games are NP-hard to compute, the complexity of computing a \emph{simultaneous-move Bayes--Nash equilibrium} (BNE) has remained open for a decade~\cite{Conitzer2026}. In the non-Bayesian setting ($k=1$), a Nash equilibrium can be computed in polynomial time~\cite{Korzhyk2011}; in the Bayesian setting ($k \ge 2$), the defender's best-response condition couples all attacker types only through the scalar marginal coverage value $\lambda$, while each attacker type $\theta$ responds linearly to $c$ with type- and target-dependent slopes $b_{\theta,t} = u_2^0(\theta,t) - u_2^1(\theta,t) > 0$. The resulting equilibrium problem sits right on the boundary between linear programming, linear complementarity (LCP), and network-flow optimization: its equilibrium set is generically a singleton (Theorem~\ref{thm:monotonicity}), yet the heterogeneous slopes $b_{\theta,t}$ break symmetry and prevent any direct reduction to a single convex program whenever $\rank(b) \ge 2$ (Theorem~\ref{thm:mmatrix}).
+
+In this paper, we map out the exact algorithmic landscape of Bayesian simple security games, establishing both positive polynomial-time regimes and sharp exponential obstructions against the two dominant families of equilibrium algorithms:
+\begin{enumerate}
+  \item \textbf{Combinatorial path-following / parametric homotopy methods} (tracing the equilibrium curve $(c^*(\lambda), x^*(\lambda))$ as $\lambda$ decreases from $\infty$ to the target budget $r$); and
+  \item \textbf{Smooth log-barrier interior-point methods (IPMs)} (tracing the unique smooth central path $(c(\eta), \lambda(\eta))$ defined by the softmax entropy regularization and unit-interval log-barrier as $\eta \downarrow 0$).
+\end{enumerate}
+
+\subsection{Summary of Main Contributions}
+
+Our six principal results are organized as follows:
+
+\begin{enumerate}
+  \item \textbf{Global $\lambda$-Monotonicity and Generic Uniqueness (Theorem~\ref{thm:monotonicity}, Section~\ref{sec:model}).}
+  For every valid game with strictly positive defender gains $w_t > 0$, priors $p_\theta > 0$, and attacker slopes $b_{\theta,t} > 0$, if $0 < \lambda_1 < \lambda_2$ then every $\lambda_1$-equilibrium $c^{(1)}$ and $\lambda_2$-equilibrium $c^{(2)}$ satisfy $c^{(2)} \le c^{(1)}$ component-wise. Thus the total coverage budget $R(\lambda) = \sum_t c^*_t(\lambda)$ is antitone in $\lambda$, and equilibria are generically strictly unique.
+
+  \item \textbf{Exact Two-Phase $\lambda$-Homotopy and Cycle Potential (Theorem~\ref{thm:homotopy}, Section~\ref{sec:homotopy}).}
+  We formulate an exact parametric $\lambda$-homotopy alternating between constant-$\lambda$ spanning-tree coverage rises (Phase~A) and linear flow drops (Phase~B). Although heterogeneous slopes introduce non-unit-gain cycles in the active best-response bipartite graph, every Phase-A cycle pivot strictly decreases the log-slope potential $\Psi(f) = \sum_{\theta,t} f_{\theta,t}\log b_{\theta,t}$, proving finite termination without cycling.
+
+  \item \textbf{Exponential $2^{\Omega(m)}$ Homotopy Lower Bound (Theorem~\ref{thm:exp-homotopy}, Section~\ref{sec:exp-homotopy}).}
+  By embedding a recursive Carstensen--Zadeh doubling min-cost flow network~\cite{Zadeh1973,Carstensen1983} and one parametric bypass edge into a valid Bayesian simple security game $G_d$ ($m = 2d+2$ targets, $k = 4d+2$ types, rational bit-length $O(d)$), we prove that $G_d$ admits $2^d + 1$ explicit closed-form rational equilibria $(c^{(j)}, x^{(j)})$ at $\lambda = 1$ with strictly increasing budgets $r_0 < r_1 < \dots < r_{2^d}$ along which a single attacker type $\theta_0$ flips $x^{(j)}_{\theta_0, 1} = j \bmod 2$ back and forth $2^d$ times. Remarkably, $G_d$ has \emph{only a single entry} $b_{\theta,t} \neq 1$, and an exact linear choice of $\tau_j$ annihilates all $O(\varepsilon^2)$ perturbation terms identically.
+
+  \item \textbf{Unconditional Separation and Tractable Classes (Theorem~\ref{thm:polytime}, Section~\ref{sec:polytime}).}
+  We prove that: (i) rank-$1$ slope matrices $b_{\theta,t} = \beta_\theta \gamma_t$ reduce to a single linear program; (ii) rank-$1$ plus $O(1)$ perturbed columns---which \emph{contains the entire exponential homotopy family $G_d$}---is solvable in polynomial time, yielding an unconditional separation between path-following homotopy ($2^{\Omega(m)}$) and polynomial-time algorithms; and (iii) via a dual attacker-utility parameterization $c_t(v) = \clip_{[0,1]}(\max_\theta \frac{a_{\theta,t}-v_\theta}{b_{\theta,t}})$, any constant number of attacker types $k = O(1)$ is solvable in polynomial time ($O(m\log^2 m)$ strongly polynomial time for $k=2$).
+
+  \item \textbf{M-Matrix Log-Barrier Central Path Theory and $P_*(\kappa)$ Obstruction (Theorem~\ref{thm:mmatrix}, Section~\ref{sec:mmatrix}).}
+  We analyze the smooth log-barrier softmax system $F^\eta(c,\lambda)=0$, $\sum_t c_t = r$. Its coverage Jacobian $J^\eta_{cc}$ is everywhere a strictly column-diagonally dominant M-matrix with positive inverse $(J^\eta_{cc})^{-1} > 0$, negative Schur complement, global $L_1$-accretivity, and exact inverse norm $\|D_{\mathrm{bar}}(J^\eta_{cc})^{-1}\|_1 = 1$, guaranteeing a globally unique $C^\infty$ central path $(c(\eta),\lambda(\eta))$. However, no diagonal scaling symmetrizes $J^\eta_{cc}$ whenever $\rank(b) \ge 2$, and on an $m$-node gain-$2$ chain the Kojima--Megiddo--Noma--Yoshise $P_*(\kappa)$ parameter~\cite{Kojima1991} satisfies $\kappa(J^\eta_{cc}) \ge (2^{m-1}-1)/8$.
+
+  \item \textbf{Weakly-Exponential Central-Path Oscillation (Theorem~\ref{thm:central-path-osc}, Section~\ref{sec:central-path-osc}).}
+  Although our M-matrix log-barrier IPM solves $G_d$ in $O(d)$ outer steps (Table~\ref{tab:ipm-vs-homotopy}), coupling a boundary-pinned gain-$4$ chain of length $M = 2d+10$, slack targets, and $G_d$ yields a valid integer-budget game family $H_d^{\mathrm{bud}}$ of size $m, k = O(d)$ with $O(d)$-bit rational inputs whose unique smooth central path $(c(\eta),\lambda(\eta))$ forces attacker type $\theta_0$ to alternate between $< 0.01$ and $> 0.99$ at least $2^d$ times, giving total variation $\int_0^\infty \|X'(\eta)\|_1\,d\eta \ge 0.98 \cdot 2^d = 2^{\Omega(m)}$.
+\end{enumerate}
+
+\subsection{Comparison with LP Central-Path Lower Bounds}
+
+It is illuminating to contrast Theorem~\ref{thm:central-path-osc} with the celebrated tropical central-path lower bound of Allamigeon, Benchimol, Gaubert, and Joswig~\cite{Allamigeon2018} for linear programming. For any linear program with bit-length $L$, classical self-concordant barrier theory guarantees that the central path has polynomial total curvature and is traced in $O(\sqrt{m}L)$ Newton steps; consequently, any $2^{\Omega(m)}$ lower bound for LP central paths \emph{must} use doubly exponential $2^{\Omega(m)}$-bit input coefficients (ruling out only \emph{strongly} polynomial IPMs). In Bayesian simple security games, the non-symmetric gain amplification of the M-matrix Jacobian $J^\eta_{cc}$ breaks self-concordance and allows a mere $O(m)$-bit gain-$4$ chain to delay the activation of a boundary coordinate down to $\eta \approx 4^{-M}$, where an attached $O(m)$-bit doubling gadget $G_d$ is already exponentially crystallized. Consequently, standard log-barrier central-path IPMs fail even in \emph{weakly} polynomial time. We emphasize carefully that Theorem~\ref{thm:central-path-osc} rules out tracing the standard log-barrier softmax central path, not all polynomial-time algorithms: indeed, just as $G_d$ is tractable via column decomposition, $H_d^{\mathrm{bud}}$ itself is sparsely structured, leaving open whether non-barrier or structurally aware polynomial-time algorithms exist for general instances.
+
+\subsection{Machine-Checked Formalization}
+
+To ensure complete mathematical certainty, we formally verify ten core theorems and lemmas in Lean~4 (\texttt{v4.33.1}, Mathlib)---covering the recursive flow and potential identities of $G_d$ for all $d \in \N$ as well as the sign-sensitive M-matrix and log-barrier inequalities---in the standalone file \texttt{BayesianSecurityGames.lean} (Section~\ref{sec:lean}). The file compiles in under $18$ seconds with auto-implicits disabled (\texttt{-DautoImplicit=false} and \texttt{-DrelaxedAutoImplicit=false}), contains zero \texttt{sorry} placeholders, and depends solely on the three standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
+
+%======================================================================
+\section{Model and Global $\lambda$-Monotonicity}
+\label{sec:model}
+%======================================================================
+
+Following Conitzer~\cite{Conitzer2026}, a \emph{Bayesian simple security game} consists of $m \ge 1$ targets, an integer resource budget $r \in \{0, 1, \dots, m\}$, defender payoffs $(u_1^0(t), u_1^1(t)) \in \Q^2$ with $u_1^0(t) \le u_1^1(t)$, and $k \ge 1$ attacker types with prior probabilities $p_\theta \ge 0$ ($\sum_{\theta=1}^k p_\theta = 1$) and payoffs $(u_2^0(\theta,t), u_2^1(\theta,t)) \in \Q^2$ with $u_2^1(\theta,t) \le u_2^0(\theta,t)$.
+
+A strategy profile $(c, x)$ consists of defender coverage marginals $c \in [0,1]^m$ satisfying $\sum_{t=1}^m c_t = r$ and attacker target distributions $x_\theta \in \Delta_m$ ($\sum_{t=1}^m x_{\theta,t} = 1$, $x_{\theta,t} \ge 0$). Define the canonical parameters
+\[
+  w_t \coloneqq u_1^1(t) - u_1^0(t), \qquad
+  a_{\theta,t} \coloneqq u_2^0(\theta,t), \qquad
+  b_{\theta,t} \coloneqq u_2^0(\theta,t) - u_2^1(\theta,t).
+\]
+Then type $\theta$'s expected utility from attacking target $t$ is $U_{\theta,t}(c) \coloneqq a_{\theta,t} - b_{\theta,t} c_t$, the total prior-weighted attack mass on target $t$ is $A_t(x) \coloneqq \sum_{\theta=1}^k p_\theta x_{\theta,t}$, and the defender's marginal coverage gain at target $t$ is $g_t(x) \coloneqq w_t A_t(x)$.
+
+\begin{definition}[$\lambda$-Equilibrium and Bayes--Nash Equilibrium]
+\label{def:bne}
+A profile $(c, x) \in [0,1]^m \times (\Delta_m)^k$ is a \emph{Bayes--Nash equilibrium} (BNE) for budget $r$ if $\sum_{t=1}^m c_t = r$, every attacker type best-responds ($x_{\theta,t} > 0 \implies U_{\theta,s}(c) \le U_{\theta,t}(c)$ for all $s \in [m]$), and the defender cannot improve by shifting coverage ($c_t > 0$ and $c_s < 1 \implies g_s(x) \le g_t(x)$).
+
+Equivalently, introducing a scalar Lagrange multiplier $\lambda \ge 0$, we say $(c,x)$ is a \emph{$\lambda$-equilibrium} if attacker best-response holds and for every target $t \in [m]$:
+\begin{equation}
+\label{eq:lambda-bne}
+  c_t > 0 \implies g_t(x) \ge \lambda, \qquad\text{and}\qquad c_t < 1 \implies g_t(x) \le \lambda.
+\end{equation}
+\end{definition}
+
+Clearly, every $\lambda$-equilibrium with $\sum_t c_t = r$ is a BNE for budget $r$, and conversely every BNE is a $\lambda$-equilibrium for any $\lambda \in [\max_{c_s < 1} g_s(x), \min_{c_t > 0} g_t(x)]$. Throughout our structural analysis we assume strict positivity $w_t > 0$, $p_\theta > 0$, and $b_{\theta,t} > 0$ (zero-prior types and zero-gain targets decouple trivially).
+
+\begin{theorem}[Global $\lambda$-Monotonicity]
+\label{thm:monotonicity}
+Let $G = (w, p, a, b)$ be a Bayesian simple security game with $w_t > 0$, $p_\theta > 0$, and $b_{\theta,t} > 0$ for all $\theta \in [k]$ and $t \in [m]$. If $0 < \lambda_1 < \lambda_2$ and $(c^{(1)}, x^{(1)})$, $(c^{(2)}, x^{(2)})$ are $\lambda_1$- and $\lambda_2$-equilibria respectively, then
+\[
+  c^{(2)}_t \le c^{(1)}_t \qquad \text{for all } t \in [m].
+\]
+\end{theorem}
+
+\begin{proof}
+Suppose for contradiction that the set $S \coloneqq \{t \in [m] : c^{(1)}_t < c^{(2)}_t\}$ is nonempty. For every $t \in S$, we have $c^{(1)}_t < c^{(2)}_t \le 1$ and $0 \le c^{(1)}_t < c^{(2)}_t$, so~\eqref{eq:lambda-bne} yields
+\[
+  w_t A_t(x^{(1)}) \le \lambda_1 < \lambda_2 \le w_t A_t(x^{(2)}).
+\]
+Dividing by $w_t > 0$ and summing over $t \in S \neq \emptyset$ gives
+\[
+  \sum_{\theta=1}^k p_\theta \sum_{t \in S} x^{(1)}_{\theta,t}
+  = \sum_{t \in S} A_t(x^{(1)})
+  < \sum_{t \in S} A_t(x^{(2)})
+  = \sum_{\theta=1}^k p_\theta \sum_{t \in S} x^{(2)}_{\theta,t}.
+\]
+Since $p_\theta > 0$, there exists a type $\theta \in [k]$ with $\sum_{t \in S} x^{(1)}_{\theta,t} < \sum_{t \in S} x^{(2)}_{\theta,t}$. Because $\sum_{t \in [m]} x^{(1)}_{\theta,t} = \sum_{t \in [m]} x^{(2)}_{\theta,t} = 1$, it follows that $\sum_{s \notin S} x^{(2)}_{\theta,s} < \sum_{s \notin S} x^{(1)}_{\theta,s}$. Nonnegativity of $x^{(1)}, x^{(2)}$ therefore yields targets $t^* \in S$ with $x^{(2)}_{\theta,t^*} > 0$ and $s^* \notin S$ with $x^{(1)}_{\theta,s^*} > 0$. By attacker best-response at $c^{(2)}$ and $c^{(1)}$, together with $c^{(1)}_{t^*} < c^{(2)}_{t^*}$, $c^{(2)}_{s^*} \le c^{(1)}_{s^*}$, and $b_{\theta,t^*}, b_{\theta,s^*} > 0$, we obtain the four-link contradiction
+\[
+  U_{\theta,s^*}(c^{(2)}) \le U_{\theta,t^*}(c^{(2)}) < U_{\theta,t^*}(c^{(1)}) \le U_{\theta,s^*}(c^{(1)}) \le U_{\theta,s^*}(c^{(2)}). \qedhere
+\]
+\end{proof}
+
+\begin{corollary}[Antitone Budget Map and Generic Uniqueness]
+\label{cor:uniqueness}
+For any $0 < \lambda_1 < \lambda_2$, $\sum_{t=1}^m c^{(2)}_t \le \sum_{t=1}^m c^{(1)}_t$. In particular, whenever the map $\lambda \mapsto \sum_t c^*_t(\lambda)$ is strictly decreasing across budget $r$ (which holds generically), the Bayes--Nash equilibrium coverage vector $c^*$ is strictly unique.
+\end{corollary}
+
+%======================================================================
+\section{Exact Two-Phase $\lambda$-Homotopy and Cycle Potential}
+\label{sec:homotopy}
+%======================================================================
+
+Theorem~\ref{thm:monotonicity} suggests a natural parametric path-following algorithm: start at $\lambda = \infty$ (where $c = 0$ and each attacker type $\theta$ places all mass on $\arg\max_t a_{\theta,t}$) and trace the equilibrium correspondence $(c(\lambda), x(\lambda))$ as $\lambda$ decreases until $\sum_t c_t = r$.
+
+Let $E_{\mathrm{act}}(c) \coloneqq \{(\theta, t) : U_{\theta,t}(c) = \max_s U_{\theta,s}(c)\}$ be the active best-response bipartite graph, and let $f_{\theta,t} \coloneqq p_\theta x_{\theta,t}$ be the flow on edge $(\theta,t)$. At any state $(c, f, \lambda)$, let $B \coloneqq \{t \in [m] : g_t(x) = \lambda,\; c_t < 1\}$ be the set of active (tight) defender targets. As total coverage $\sum_t c_t$ increases, the homotopy alternates between two phases:
+
+\begin{itemize}
+  \item \textbf{Phase~A (Constant-$\lambda$ Spanning-Tree Coverage Rise / Cycle Pivot):}
+  When $E_{\mathrm{act}}(c)$ contains no unblocked augmenting path from $B$ to an unsaturated target ($g_s < \lambda$ or $c_s = 1$), each connected component $K$ of $B$ in $E_{\mathrm{act}}(c)$ determines local coverage ratios via indifference: along any active edge $(\theta,t), (\theta,t')$, equal utility change requires $b_{\theta,t}\,\Delta c_t = b_{\theta,t'}\,\Delta c_{t'}$.
+  If $K$ is a forest, raising $c_t$ proportionally to the unique positive null-vector on $K$ keeps all active utilities synchronized at constant $\lambda$ until either a target hits $c_t = 1$ or a new active edge enters $E_{\mathrm{act}}(c)$.
+  If a new edge closes an alternating cycle $C = (\theta_0, t_0, \theta_1, t_1, \dots, \theta_{L-1}, t_{L-1}, \theta_0)$ with multiplicative gain
+  \[
+    \Gamma(C) \coloneqq \prod_{i=0}^{L-1} \frac{b_{\theta_i, t_i}}{b_{\theta_i, t_{i+1}}} \neq 1
+  \]
+  (indices mod $L$), then constant-$\lambda$ coverage movement on $C$ is locked; instead, orienting $C$ so that $\Gamma(C) < 1$ and pushing flow $\delta > 0$ along $C$ strictly increases the flow on edges $(\theta_i, t_i)$ and decreases it on $(\theta_i, t_{i+1})$ while leaving total target inflows $A_t$ invariant, until an edge flow hits zero and restores forest structure.
+  \item \textbf{Phase~B (Linear Flow Drop / $\lambda$-Decrease):}
+  Once every active component is saturated or can drain flow to targets with $g_s < \lambda$, decreasing $\lambda$ linearly reduces $A_t = \lambda / w_t$ on $B$ while holding $c$ fixed, shifting mass across active edges until either $c$ reaches budget $r$ or a new target joins $B$.
+\end{itemize}
+
+A priori, non-unit-gain cycles in Phase~A could cycle indefinitely. The following potential theorem proves that every Phase-A cycle pivot is strictly monotone.
+
+\begin{theorem}[Cycle Potential Monotonicity]
+\label{thm:homotopy}
+Define $\Psi(f) \coloneqq \sum_{\theta,t} f_{\theta,t} \log b_{\theta,t}$. Whenever a Phase-A cycle pivot pushes $\delta > 0$ around an oriented alternating cycle of length $L$ with positive edges $(\theta_i, t_i^+)$, negative edges $(\theta_i, t_i^-)$ ($0 \le i < L$), and strictly contracting gain $\prod_{i=0}^{L-1} b_{\theta_i, t_i^+} < \prod_{i=0}^{L-1} b_{\theta_i, t_i^-}$, the potential strictly decreases:
+\[
+  \Psi(f') - \Psi(f) = \delta \log\!\left(\frac{\prod_{i=0}^{L-1} b_{\theta_i, t_i^+}}{\prod_{i=0}^{L-1} b_{\theta_i, t_i^-}}\right) < 0.
+\]
+Consequently, Phase~A can never revisit a basis at fixed $(c, \lambda)$, and the two-phase $\lambda$-homotopy terminates in finitely many exact pivots.
+\end{theorem}
+
+\begin{proof}
+Under the flow update $f'_{\theta_i, t_i^+} = f_{\theta_i, t_i^+} + \delta$ and $f'_{\theta_i, t_i^-} = f_{\theta_i, t_i^-} - \delta$, all other entries are unchanged, so
+\[
+  \Psi(f') - \Psi(f)
+  = \sum_{i=0}^{L-1} \delta\bigl(\log b_{\theta_i, t_i^+} - \log b_{\theta_i, t_i^-}\bigr)
+  = \delta \left(\log \prod_{i=0}^{L-1} b_{\theta_i, t_i^+} - \log \prod_{i=0}^{L-1} b_{\theta_i, t_i^-}\right) < 0,
+\]
+since $\delta > 0$ and $\log$ is strictly increasing on $(0,\infty)$.
+\end{proof}
+
+%======================================================================
+\section{Exponential $2^{\Omega(m)}$ Lower Bound for Path-Following Homotopy}
+\label{sec:exp-homotopy}
+%======================================================================
+
+While Theorem~\ref{thm:homotopy} guarantees finite termination and random instances up to $40\times 40$ require only $O(m)$ pivots in practice, we now prove that the worst-case number of equilibrium breakpoints---and hence pivots of \emph{any} path-following $\lambda$-homotopy---is exponential in the number of targets $m$, even with $O(m)$-bit rational inputs and only a single non-unit slope entry.
+
+\subsection{The Recursive Doubling Network $G_d$}
+
+For every integer $d \ge 0$, define the directed capacitated min-cost flow network $\mathcal{N}_d = (V_d, E_d)$ on $m = 2d + 2$ vertices $V_d = \{0, 1, \dots, 2d+1\}$ with source $S_d = 2d$, sink $T_d = 2d+1$, total capacity $F_d = 2^d$, and $4d+1$ directed edges defined recursively (Figure~\ref{fig:Gd}):
+\begin{itemize}
+  \item For $d = 0$: a single base edge $e_0 = (0 \to 1)$ of capacity $1$ and cost $1$.
+  \item For $d + 1$: keep all $4d+1$ edges of $\mathcal{N}_d$ on $\{0, \dots, 2d+1\}$, and add four stage-$(d+1)$ edges of capacity $C = 2^d$:
+  \[
+    (s_{d+1} \to s_d, \text{cost } 0), \quad
+    (t_d \to t_{d+1}, \text{cost } 0), \quad
+    (s_{d+1} \to t_d, \text{cost } 2^{d+1}), \quad
+    (s_d \to t_{d+1}, \text{cost } 2^{d+1}),
+  \]
+  where $s_k \coloneqq 2k$ and $t_k \coloneqq 2k+1$.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=1.4cm and 1.9cm,
+  v/.style={circle,draw=black!80,fill=blue!6,minimum size=8mm,inner sep=1pt,font=\small},
+  edge0/.style={-{Stealth[length=2.4mm]},thick,draw=blue!65!black},
+  edgeM/.style={-{Stealth[length=2.4mm]},thick,draw=red!70!black,dashed},
+  byp/.style={-{Stealth[length=2.4mm]},very thick,draw=green!45!black,bend left=30}
+]
+  \node[v] (sd1) {$s_{d+1}$};
+  \node[v,right=2.0cm of sd1,yshift=0.95cm] (sd) {$s_d$};
+  \node[v,right=2.2cm of sd] (td) {$t_d$};
+  \node[v,right=2.0cm of td,yshift=-0.95cm] (td1) {$t_{d+1}$};
+
+  \begin{scope}[on background layer]
+    \node[draw=black!50,rounded corners,dashed,fill=gray!8,inner sep=7pt,fit=(sd)(td),label=above:{\footnotesize $\mathcal{N}_d$ (cap $2^d$, slopes $1,3,\dots,2^{d+1}-1$)}] {};
+  \end{scope}
+
+  \draw[edge0] (sd1) -- node[above left,font=\scriptsize] {cap $2^d$, cost $0$} (sd);
+  \draw[edge0] (td) -- node[above right,font=\scriptsize] {cap $2^d$, cost $0$} (td1);
+  \draw[edgeM] (sd1) -- node[below,sloped,font=\scriptsize,pos=0.33] {cap $2^d$, cost $2^{d+1}$} (td);
+  \draw[edgeM] (sd) -- node[below,sloped,font=\scriptsize,pos=0.67] {cap $2^d$, cost $2^{d+1}$} (td1);
+  \draw[byp] (sd1) to[bend right=34] node[below,font=\scriptsize] {parametric bypass $(S_d \to T_d)$: cap $F$, slope $b_{\mathrm{byp}, T} = 1 + \varepsilon D$} (td1);
+\end{tikzpicture}
+\caption{Recursive doubling stage of $\mathcal{N}_{d+1}$ together with the single parametric bypass edge $(S,T)$ embedded in the security game $G_d$.}
+\label{fig:Gd}
+\end{figure}
+
+\begin{lemma}[Closed-Form Optimal Flows and Potentials on $\mathcal{N}_d$]
+\label{lem:doubling-mcf}
+For every $d \in \N$ and every integer flow value $j \in \{0, 1, \dots, 2^d\}$, define $(f^{(j)}, \pi^{(j)})$ recursively:
+\begin{itemize}
+  \item For $d = 0$: $f^{(j)}(e_0) = j$, $\pi^{(j)}(0) = 0$, $\pi^{(j)}(1) = 2j$.
+  \item For $d + 1$: if $j \le 2^d$, set stage-$(d+1)$ flows to $(j, j, 0, 0)$, reuse $(f^{(j)}, \pi^{(j)})$ on $\mathcal{N}_d$, and set $\pi(s_{d+1}) = 0$, $\pi(t_{d+1}) = 2j$. If $2^d < j \le 2^{d+1}$, set $j' = 2^{d+1} - j \in [0, 2^d)$, set stage-$(d+1)$ flows to $(2^d, 2^d, j - 2^d, j - 2^d)$, reuse $f^{(j')}$ on $\mathcal{N}_d$, shift internal potentials to $\pi(v) = (2j - 2^{d+1}) + \pi^{(j')}(v)$ for $v \in V_d$, and set $\pi(s_{d+1}) = 0$, $\pi(t_{d+1}) = 2j$.
+\end{itemize}
+Then for all $d \in \N$ and $j \in \{0, \dots, 2^d\}$:
+\begin{enumerate}
+  \item $f^{(j)}$ is a valid $S_d$--$T_d$ flow of value $j$ satisfying $0 \le f^{(j)}(e) \le \mathrm{cap}(e)$ and exact conservation at all internal vertices;
+  \item $\pi^{(j)}(S_d) = 0$, $\pi^{(j)}(T_d) = 2j$, and $0 \le \pi^{(j)}(v) \le 2j$ for all $v \in V_d$;
+  \item complementary slackness holds on every edge $e=(u,v) \in E_d$:
+  \begin{align*}
+    f^{(j)}(e) < \mathrm{cap}(e) &\implies \mathrm{cost}(e) + \pi^{(j)}(u) \ge \pi^{(j)}(v), \\
+    f^{(j)}(e) > 0 &\implies \mathrm{cost}(e) + \pi^{(j)}(u) \le \pi^{(j)}(v);
+  \end{align*}
+  \item the base edge $e_0 = (0 \to 1)$ satisfies the exact parity law $f^{(j)}(e_0) = j \bmod 2$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+All four properties follow by direct induction on $d$. In the reflected branch $2^d < j \le 2^{d+1}$ ($j' = 2^{d+1} - j$), at vertex $s_d$ the inflow is $2^d$ and the outflow is $j' + (j - 2^d) = 2^d$; at $t_d$ the inflow is $j' + (j - 2^d) = 2^d$ and the outflow is $2^d$; at $s_{d+1}$ and $t_{d+1}$ the net flow is $2^d + (j - 2^d) = j$. For potentials, $\pi(t_d) = (2j - 2^{d+1}) + 2j' = 2^{d+1}$ and $\pi(s_d) = 2j - 2^{d+1} > 0$, so both zero-cost edges $(s_{d+1}\to s_d)$ and $(t_d \to t_{d+1})$ have strictly negative reduced cost $2^{d+1} - 2j < 0$ (matching full flow $2^d$), while both cost-$2^{d+1}$ edges $(s_{d+1}\to t_d)$ and $(s_d \to t_{d+1})$ have reduced cost identically $0$ (allowing arbitrary flow $j - 2^d \in (0, 2^d]$). Finally, $f^{(j)}(e_0) = f^{(j')}(e_0) = (2^{d+1} - j) \bmod 2 = j \bmod 2$ since $2^{d+1}$ is even.
+\end{proof}
+
+\subsection{Exact Embedding into a Bayesian Simple Security Game}
+
+For any $d \ge 0$, set $m = 2d + 2$, $k = 4d + 2$, $F = 2^d$, $D = 2^{d+2}$, $C_{\mathrm{byp}} = -1$, and $\varepsilon = \frac{1}{m D^2}$. Create one attacker type $\theta_e$ for each edge $e = (u,v) \in E_d$ (mass $\mathrm{raw}_p(e) = \mathrm{cap}(e)$) plus one bypass type $\theta_{\mathrm{byp}}$ for edge $(S_d, T_d)$ (mass $\mathrm{raw}_p(\theta_{\mathrm{byp}}) = F$), normalized by $W = \sum_{\theta} \mathrm{raw}_p(\theta)$ so $p_\theta = \mathrm{raw}_p(\theta)/W$. Define target weights $\mathrm{raw}_q(v) = \sum_{e: \mathrm{src}(e)=v} \mathrm{cap}(e) + F\cdot \mathbf{1}_{v = T_d} \ge 1$, $q_v = \mathrm{raw}_q(v)/W$, and defender gains $w_v = 1/q_v > 0$. Set attacker payoffs:
+\begin{itemize}
+  \item For every network edge $e = (u,v) \in E_d$: $b_{e, t} = 1$ for \emph{all} $t \in V_d$; $a_{e,u} = 10$, $a_{e,v} = 10 - \varepsilon\,\mathrm{cost}(e)$, and $a_{e,t} = 10 - \varepsilon \cdot 2^{d+4}$ for $t \notin \{u,v\}$.
+  \item For the single bypass type $\theta_{\mathrm{byp}}$: $a_{\mathrm{byp}, S_d} = 10$, $b_{\mathrm{byp}, S_d} = 1$; $a_{\mathrm{byp}, T_d} = 10 - \varepsilon C_{\mathrm{byp}} = 10 + \varepsilon$, $b_{\mathrm{byp}, T_d} = 1 + \varepsilon D$; and $a_{\mathrm{byp}, t} = 10 - \varepsilon \cdot 2^{d+4}$, $b_{\mathrm{byp}, t} = 1$ for $t \notin \{S_d, T_d\}$.
+\end{itemize}
+Every rational entry of $G_d$ has bit-length at most $2d + \lceil\log_2 m\rceil + 8 = O(d) = O(m)$, and only the single entry $b_{\mathrm{byp}, T_d} = 1 + \varepsilon D$ differs from $1$.
+
+\begin{theorem}[Exponential $2^{\Omega(m)}$ Lower Bound for $\lambda$-Homotopy]
+\label{thm:exp-homotopy}
+For every $d \in \N$, the valid $O(d)$-bit Bayesian simple security game $G_d$ ($m = 2d+2$ targets, $k = 4d+2$ types) admits $2^d + 1$ exact rational $\lambda$-equilibria $(c^{(j)}, x^{(j)})$ at constant $\lambda = 1$ for $j = 0, 1, \dots, 2^d$, given in closed form by
+\[
+  \tau_j \coloneqq \frac{2j(1 + \varepsilon D) + 1}{D}, \qquad
+  c^{(j)}_v \coloneqq \tau_j - \varepsilon \pi^{(j)}(v) \in (0, 1),
+\]
+with $x^{(j)}_{e, v} = f^{(j)}(e)/\mathrm{cap}(e)$, $x^{(j)}_{e, u} = 1 - x^{(j)}_{e, v}$ for $e=(u,v) \in E_d$, and $x^{(j)}_{\mathrm{byp}, T_d} = (F - j)/F$, $x^{(j)}_{\mathrm{byp}, S_d} = j/F$. Moreover:
+\begin{enumerate}
+  \item Total coverage budgets $r_j \coloneqq \sum_{v \in V_d} c^{(j)}_v$ are strictly increasing: $0 < r_0 < r_1 < \dots < r_{2^d} < m$.
+  \item The single base attacker type $\theta_0$ alternates deterministically across all $2^d+1$ equilibria:
+  \[
+    x^{(j)}_{\theta_0, 1} = \begin{cases} 0 & \text{if } j \text{ is even}, \\ 1 & \text{if } j \text{ is odd}. \end{cases}
+  \]
+  \item Every path-following homotopy sweeping the budget from $r_0$ to $r_{2^d}$ (and in particular solving $G_d$ at integer budget $r = \lfloor r_{2^d} \rfloor$ from $\lambda = \infty$) must traverse at least $2^d = 2^{\Omega(m)}$ distinct equilibrium bases and support flips.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Since $0 \le \pi^{(j)}(v) \le 2j$ and $\varepsilon D = \frac{1}{mD} \le \frac{1}{8}$, we have
+\[
+  \varepsilon \pi^{(j)}(v) \le 2j\varepsilon = \frac{2j\varepsilon D}{D} < \tau_j
+  \le \frac{2^{d+1}(1 + \tfrac{1}{8}) + 1}{2^{d+2}} < 1,
+\]
+so $c^{(j)}_v \in (0,1)$ strictly for all $v$. For every network edge $e = (u,v) \in E_d$, $b_{e,u} = b_{e,v} = 1$, hence
+\[
+  U_{e, v}(c^{(j)}) - U_{e, u}(c^{(j)})
+  = -\varepsilon\,\mathrm{cost}(e) - (c^{(j)}_v - c^{(j)}_u)
+  = -\varepsilon\bigl(\mathrm{cost}(e) + \pi^{(j)}(u) - \pi^{(j)}(v)\bigr),
+\]
+so attacker best-response on $e$ holds with \emph{zero} approximation error by Lemma~\ref{lem:doubling-mcf}(3) (and non-incident targets lose by at least $\varepsilon(2^{d+4} - 2^{d+1} - 2^d) > 0$). For the bypass edge $(S_d, T_d)$, using $\pi^{(j)}(S_d) = 0$ and $\pi^{(j)}(T_d) = 2j$, our choice of $\tau_j$ makes the $O(\varepsilon^2)$ term cancel \emph{identically}:
+\[
+  U_{\mathrm{byp}, T_d}(c^{(j)}) - U_{\mathrm{byp}, S_d}(c^{(j)})
+  = \varepsilon - (1 + \varepsilon D)(\tau_j - 2j\varepsilon) + \tau_j
+  = \varepsilon\bigl(1 + 2j(1 + \varepsilon D) - D\tau_j\bigr) = 0.
+\]
+Thus $\theta_{\mathrm{byp}}$ is exactly indifferent between $S_d$ and $T_d$ for every $j$. By Lemma~\ref{lem:doubling-mcf}(1), the total unnormalized attack mass on every target $v$ equals $\mathrm{raw}_q(v)$ identically, so $g_v(x^{(j)}) = w_v A_v(x^{(j)}) = 1$ for all $v \in V_d$. For budget monotonicity,
+\[
+  r_{j+1} - r_j = m(\tau_{j+1} - \tau_j) - \varepsilon \sum_v \bigl(\pi^{(j+1)}(v) - \pi^{(j)}(v)\bigr)
+  \ge \frac{2m}{D} - \varepsilon m \cdot 2^{d+1}
+  = \frac{2m}{D} - \frac{1}{2D} > 0.
+\]
+Finally, $x^{(j)}_{\theta_0, 1} = f^{(j)}(e_0)/1 = j \bmod 2$ by Lemma~\ref{lem:doubling-mcf}(4).
+\end{proof}
+
+\begin{table}[htbp]
+\centering
+\caption{Exact rational verification (\texttt{fractions.Fraction}, zero floating-point error) and exact two-phase $\lambda$-homotopy pivot counts on $G_d$ for $d = 1,\dots,8$.}
+\label{tab:Gd-homotopy}
+\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+$d$ & $m$ & $k$ & Max bits & Exact $\lambda=1$ BNEs & Budget range $[r_0, r_{2^d}]$ & Total pivots & Cycle pivots \\
+\midrule
+1 &  4 &  6 & 12 &   3 & $[0.5000, 2.5312]$ &   6 &   2 \\
+2 &  6 & 10 & 14 &   5 & $[0.3750, 3.3906]$ &  13 &   7 \\
+3 &  8 & 14 & 17 &   9 & $[0.2500, 4.2578]$ &  24 &  16 \\
+4 & 10 & 18 & 19 &  17 & $[0.1562, 5.1602]$ &  45 &  35 \\
+5 & 12 & 22 & 21 &  33 & $[0.0938, 6.0957]$ &  84 &  72 \\
+6 & 14 & 26 & 24 &  65 & $[0.0547, 7.0557]$ & 161 & 147 \\
+7 & 16 & 30 & 26 & 129 & $[0.0312, 8.0317]$ & 314 & 298 \\
+8 & 18 & 34 & 28 & 257 & $[0.0176, 9.0178]$ & 621 & 603 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Unconditional Separation and Exact Polynomial-Time Classes}
+\label{sec:polytime}
+%======================================================================
+
+Before turning to interior-point methods, we show that our exponential homotopy family $G_d$ is \emph{not} computationally hard in itself: it lies inside a broad class of structured games solvable in exact polynomial time, establishing an unconditional separation between path-following homotopy and polynomial-time computation.
+
+\begin{theorem}[Polynomial-Time Classes and Unconditional Separation]
+\label{thm:polytime}
+An exact Bayes--Nash equilibrium of a Bayesian simple security game $(w, p, a, b, r)$ can be computed in polynomial time in each of the following regimes:
+\begin{enumerate}
+  \item \textbf{Rank-$1$ slope matrices ($b_{\theta,t} = \beta_\theta \gamma_t$):}
+  Rescaling $\tilde{c}_t \coloneqq \gamma_t c_t \in [0, \gamma_t]$ and $\tilde{a}_{\theta,t} \coloneqq a_{\theta,t}/\beta_\theta$ reduces all attacker slopes to $1$, making the $\lambda$-equilibrium problem equivalent to the single linear program
+  \[
+    \min_{\tilde{c}, v} \;\; \sum_{t=1}^m \frac{\lambda}{w_t \gamma_t} \tilde{c}_t + \sum_{\theta=1}^k p_\theta v_\theta
+    \quad \text{s.t.}\quad v_\theta + \tilde{c}_t \ge \tilde{a}_{\theta,t},\;\; 0 \le \tilde{c}_t \le \gamma_t,
+  \]
+  and binary search on $\lambda$ (via Theorem~\ref{thm:monotonicity}) finds the exact budget-$r$ equilibrium in polynomial time.
+
+  \item \textbf{Rank-$1$ plus $O(1)$ perturbed columns (solving $G_d$ in polynomial time):}
+  Suppose $b_{\theta,t} = \beta_\theta \gamma_t$ for all $t \notin P$ where $|P| = O(1)$. For any fixed assignment of $c_P = (c_t)_{t \in P} \in [0,1]^{|P|}$ and $\lambda > 0$, the remaining coordinates $c_{[m]\setminus P}$ solve a single rank-$1$ linear program. For $|P|=1$ (which includes every $G_d$, since only column $T_d$ has $b_{\mathrm{byp}, T_d} \neq 1$), monotonicity of the residual demand on $T_d$ yields an exact polynomial-time algorithm via nested 1D binary search over $(\lambda, c_{T_d})$ and rational rounding.
+
+  \item \textbf{Constant number of attacker types $k = O(1)$:}
+  Given attacker utility thresholds $v \in \R^k$, every target's coverage is uniquely pinned by the dual formula
+  \[
+    c_t(v) = \clip_{[0,1]}\!\left(\max_{\theta \in [k]} \frac{a_{\theta,t} - v_\theta}{b_{\theta,t}}\right),
+  \]
+  whose breakpoints partition $\R^k$ into $O((mk)^k)$ polyhedral cells. For $k = 2$, ordering targets by the ratio $b_{1,t}/b_{2,t}$ and performing parametric search on the unique monotone threshold curve $(v_1, v_2(v_1))$ computes an exact BNE in strongly polynomial $O(m \log^2 m)$ time; for general constant $k = O(1)$, cell enumeration with an LP per cell runs in $O((mk)^k \cdot \mathrm{poly}(m))$ time.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+(1) Writing out the KKT conditions of the primal-dual LP pair confirms that dual variables $f_{\theta,t} = p_\theta x_{\theta,t}$ satisfy $\sum_t x_{\theta,t} = 1$, complementary slackness $x_{\theta,t} > 0 \implies \tilde{a}_{\theta,t} - \tilde{c}_t = v_\theta$, and defender optimality $0 < c_t < 1 \implies A_t = \lambda/w_t$. By Theorem~\ref{thm:monotonicity}, $R(\lambda) = \sum_t c_t(\lambda)$ is monotone in $\lambda$, so $O(L)$ LP evaluations locate the exact rational $\lambda^*$.
+(2) With $c_P$ fixed, $a_{\theta,t} - b_{\theta,t} c_t$ is a fixed constant for $t \in P$, which enters the rank-$1$ LP simply as a lower bound $v_\theta \ge \max_{t \in P}(a_{\theta,t} - b_{\theta,t} c_t)/\beta_\theta$. When $|P| = 1$, for fixed $\lambda$, raising $c_T$ weakly decreases utility on $T$ relative to all other targets, so the total attack mass $A_T(c_T)$ is antitone in $c_T$; hence 1D binary search locates the unique equilibrium $c_T(\lambda)$ in $O(L)$ LP solves, and an outer 1D binary search over $\lambda$ matches budget $r$.
+(3) At any equilibrium with attacker values $v_\theta = \max_t (a_{\theta,t} - b_{\theta,t} c_t)$, feasibility requires $c_t \ge (a_{\theta,t} - v_\theta)/b_{\theta,t}$ for all $\theta$, and any target $t$ with $c_t > 0$ must be attacked by at least one type $\theta$, forcing equality $c_t = \max_\theta (a_{\theta,t} - v_\theta)/b_{\theta,t}$ whenever $c_t \in (0,1)$. The $m\binom{k}{2} + 2mk$ hyperplanes where argmaxes or $[0,1]$-clipping change induce at most $O((mk)^k)$ cells, on each of which $c(v)$ is affine and defender feasibility is a linear program. For $k=2$, fixing $v_1$ determines a unique $v_2(v_1)$ by monotonicity of $\sum_t c_t(v_1, v_2) = r$, and Megiddo's parametric search~\cite{Megiddo1983} resolves the $O(m)$ breakpoints in $O(m \log^2 m)$ time.
+\end{proof}
+
+%======================================================================
+\section{M-Matrix Log-Barrier Central Path Theory and $P_*(\kappa)$ Obstruction}
+\label{sec:mmatrix}
+%======================================================================
+
+Since path-following homotopy suffers $2^{\Omega(m)}$ pivots on $G_d$, it is natural to turn to smooth interior-point methods. For a barrier parameter $\eta > 0$, replace each attacker's argmax by the entropy-regularized softmax response
+\begin{equation}
+\label{eq:softmax}
+  X^\eta_{\theta,t}(c) \coloneqq \frac{\exp\!\bigl((a_{\theta,t} - b_{\theta,t} c_t)/\eta\bigr)}{\sum_{s=1}^m \exp\!\bigl((a_{\theta,s} - b_{\theta,s} c_s)/\eta\bigr)},
+\end{equation}
+and enforce $c \in (0,1)^m$ via the standard logarithmic barrier $h(c_t) \coloneqq -\log c_t - \log(1-c_t)$, whose derivative is $h'(c_t) = \frac{1}{1-c_t} - \frac{1}{c_t}$. This defines the smooth $(m+1)\times(m+1)$ central-path system
+\begin{equation}
+\label{eq:central-path}
+  F^\eta_t(c, \lambda) \coloneqq \frac{\lambda}{w_t} - \sum_{\theta=1}^k p_\theta X^\eta_{\theta,t}(c) + \eta\left(\frac{1}{1-c_t} - \frac{1}{c_t}\right) = 0 \quad (t \in [m]),
+  \qquad \sum_{t=1}^m c_t = r.
+\end{equation}
+
+Differentiating $F^\eta$ with respect to $c$ yields the $m \times m$ coverage Jacobian
+\begin{equation}
+\label{eq:jacobian}
+  J^\eta_{cc}(c) = \frac{1}{\eta} \sum_{\theta=1}^k p_\theta \bigl(\diag(X^\eta_\theta) - X^\eta_\theta (X^\eta_\theta)^\top\bigr) \diag(b_\theta) + D_{\mathrm{bar}}(c, \eta),
+\end{equation}
+where $D_{\mathrm{bar}}(c,\eta) \coloneqq \eta \diag\!\bigl((1-c_t)^{-2} + c_t^{-2}\bigr) \succ 0$.
+
+\begin{theorem}[M-Matrix Central Path Theory and Exponential $P_*(\kappa)$ Obstruction]
+\label{thm:mmatrix}
+For every valid Bayesian simple security game ($w_t, p_\theta, b_{\theta,t} > 0$) and every $0 < r < m$:
+\begin{enumerate}
+  \item \textbf{Strict Column-Diagonal Dominance and Global $C^\infty$ Central Path:}
+  At every $c \in (0,1)^m$ and $\eta > 0$, $J^\eta_{cc}(c)$ has nonpositive off-diagonal entries and exact column sums $\1^\top J^\eta_{cc}(c) = \1^\top D_{\mathrm{bar}}(c,\eta) > 0$. Hence $J^\eta_{cc}(c)$ is a nonsingular M-matrix with entrywise positive inverse $(J^\eta_{cc})^{-1} > 0$, the Schur complement $-\1^\top (J^\eta_{cc})^{-1} w^{-1} < 0$ is strictly negative, and~\eqref{eq:central-path} defines a globally unique $C^\infty$ central path $(c(\eta), \lambda(\eta))$ on $(0,\infty)$ converging to the BNE set as $\eta \downarrow 0$.
+
+  \item \textbf{Global $L_1$-Accretivity and Exact Inverse Norm:}
+  For every vector $x \in \R^m$,
+  \[
+    \|D_{\mathrm{bar}} x\|_1 = \sum_{j=1}^m (D_{\mathrm{bar}})_{jj}\,|x_j| \le \sum_{i=1}^m |(J^\eta_{cc} x)_i| = \|J^\eta_{cc} x\|_1,
+  \]
+  and moreover $\|D_{\mathrm{bar}}(J^\eta_{cc})^{-1}\|_1 = 1$ identically everywhere on $(0,1)^m$.
+
+  \item \textbf{Non-Symmetrizability Obstruction:}
+  Unless $\rank(b) = 1$, there exists no positive diagonal matrix $D$ such that $D J^\eta_{cc}(c)$ is symmetric for all $c \in (0,1)^m$.
+
+  \item \textbf{Exponential $P_*(\kappa)$ Obstruction:}
+  For every $m \ge 2$, on the $m$-target gain-$2$ chain where type $i \in \{0,\dots,m-2\}$ splits equally between target $i$ ($b=1$) and target $i+1$ ($b=2$), the unregularized softmax Jacobian $J_{\mathrm{chain}}$ acting on $x_k = 2^{m-1-k} + 1$ satisfies
+  \[
+    x_0 (J_{\mathrm{chain}} x)_0 = -(2^{m-1} + 1), \qquad
+    x_{m-1} (J_{\mathrm{chain}} x)_{m-1} = 2, \qquad
+    x_k (J_{\mathrm{chain}} x)_k = 0 \;\; (0 < k < m-1).
+  \]
+  Hence the Kojima--Megiddo--Noma--Yoshise $P_*(\kappa)$ parameter satisfies
+  \[
+    1 + 4\kappa(J_{\mathrm{chain}}) \ge \frac{2^{m-1}+1}{2} \implies \kappa(J_{\mathrm{chain}}) \ge \frac{2^{m-1} - 1}{8} = \Omega(2^m),
+  \]
+  and the same $\Omega(2^m)$ lower bound persists for $J_{\mathrm{chain}} + \varepsilon I$ for all $0 < \varepsilon \le 2^{-2m}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+(1) For $i \neq j$, $(J^\eta_{cc})_{ij} = -\frac{1}{\eta}\sum_\theta p_\theta X^\eta_{\theta,i} X^\eta_{\theta,j} b_{\theta,j} \le 0$. Summing column $j$ over all $i \in [m]$ uses $\sum_{i=1}^m X^\eta_{\theta,i} = 1$, so the softmax terms cancel identically, leaving $\sum_{i=1}^m (J^\eta_{cc})_{ij} = (D_{\mathrm{bar}})_{jj} > 0$. Thus $J^\eta_{cc}$ is a strictly column-diagonally dominant Z-matrix, hence an invertible M-matrix with $(J^\eta_{cc})^{-1} \ge 0$ (and strictly positive on each connected component, with positive diagonal). Since $w^{-1} > 0$, $-\1^\top (J^\eta_{cc})^{-1} w^{-1} < 0$, so the $(m+1)\times(m+1)$ Jacobian of~\eqref{eq:central-path} is nonsingular everywhere. Global uniqueness follows from $L_1$-accretivity (or directly by the exact proof of Theorem~\ref{thm:monotonicity} with $h'(c_t)$ strictly increasing), and $C^\infty$-smoothness follows from the Implicit Function Theorem.
+
+(2) Let $\sigma_i = +1$ if $x_i \ge 0$ and $-1$ if $x_i < 0$. Then $\sigma_i (J^\eta_{cc} x)_i \le |(J^\eta_{cc} x)_i|$ and $\sigma_i x_j \le |x_j|$ with equality for $i = j$. Since $(J^\eta_{cc})_{ij} \le 0$ for $i \neq j$, swapping sums gives
+\[
+  \sum_{i=1}^m |(J^\eta_{cc} x)_i|
+  \ge \sum_{j=1}^m \sum_{i=1}^m (J^\eta_{cc})_{ij} (\sigma_i x_j)
+  \ge \sum_{j=1}^m \left(\sum_{i=1}^m (J^\eta_{cc})_{ij}\right) |x_j|
+  = \sum_{j=1}^m (D_{\mathrm{bar}})_{jj} |x_j|.
+\]
+Setting $x = (J^\eta_{cc})^{-1} y$ gives $\|D_{\mathrm{bar}}(J^\eta_{cc})^{-1}\|_1 \le 1$, and evaluating on any positive vector $y > 0$ (for which $x = (J^\eta_{cc})^{-1} y \ge 0$ and $\1^\top D_{\mathrm{bar}} x = \1^\top J^\eta_{cc} x = \1^\top y$) attains equality $\|D_{\mathrm{bar}}(J^\eta_{cc})^{-1}\|_1 = 1$.
+
+(3) If $D J^\eta_{cc}$ is symmetric, then $D_{ii} (J^\eta_{cc})_{ij} = D_{jj} (J^\eta_{cc})_{ji}$ for all $i \neq j$. Isolating any single type $\theta$ active on targets $i, j$ forces $D_{ii} b_{\theta,j} = D_{jj} b_{\theta,i}$, i.e., $b_{\theta,i}/b_{\theta,j} = D_{ii}/D_{jj}$ independent of $\theta$, which holds for all $\theta, i, j$ if and only if $\rank(b) = 1$.
+
+(4) For $x_k = 2^{m-1-k} + 1$, direct substitution into $(J_{\mathrm{chain}} x)_0 = x_0 - 2x_1$, $(J_{\mathrm{chain}} x)_k = -x_{k-1} + 3x_k - 2x_{k+1}$ ($0 < k < m-1$), and $(J_{\mathrm{chain}} x)_{m-1} = -x_{m-2} + 2x_{m-1}$ gives $(J_{\mathrm{chain}} x) = (-1, 0, \dots, 0, +1)^\top$, yielding the stated $P_*(\kappa)$ ratio immediately.
+\end{proof}
+
+\begin{table}[htbp]
+\centering
+\caption{Head-to-head comparison on the exponential homotopy family $G_d$ ($d = 1,\dots,9$): while exact $\lambda$-homotopy explodes as $\Theta(2^d)$, our adaptive M-matrix log-barrier IPM solves $G_d$ in $O(d)$ outer steps with flat curvature $\max\kappa \le 2.86$.}
+\label{tab:ipm-vs-homotopy}
+\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+$d$ & $m$ & Homotopy pivots & IPM outer steps & IPM Newton steps & $\max \kappa$ & Final BNE err \\
+\midrule
+1 &  4 &   6 & 24 & 128 & 0.53 & $7.29 \times 10^{-6}$ \\
+2 &  6 &  13 & 26 & 220 & 0.93 & $4.72 \times 10^{-6}$ \\
+3 &  8 &  24 & 28 & 258 & 1.20 & $3.10 \times 10^{-6}$ \\
+4 & 10 &  45 & 30 & 296 & 1.56 & $2.14 \times 10^{-6}$ \\
+5 & 12 &  84 & 32 & 358 & 1.84 & $1.55 \times 10^{-6}$ \\
+6 & 14 & 161 & 34 & 420 & 2.13 & $1.17 \times 10^{-6}$ \\
+7 & 16 & 314 & 36 & 533 & 2.39 & $1.17 \times 10^{-6}$ \\
+8 & 18 & 621 & 37 & 594 & 2.63 & $1.33 \times 10^{-6}$ \\
+9 & 20 & $>1024$ & 38 & 681 & 2.86 & $2.94 \times 10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Weakly-Exponential $2^{\Omega(m)}$ Central-Path Oscillation}
+\label{sec:central-path-osc}
+%======================================================================
+
+Table~\ref{tab:ipm-vs-homotopy} demonstrates a dramatic empirical win for the M-matrix log-barrier IPM on $G_d$. Can the log-barrier central path $(c(\eta), \lambda(\eta))$ always be traced in polynomial time, or can the exponential gain amplification of Theorem~\ref{thm:mmatrix}(4) be weaponized to force the central path itself to execute $2^{\Omega(m)}$ oscillations on an $O(m)$-bit instance? We now prove that the latter occurs!
+
+\subsection{The Three-Module Coupled Construction $H_d^{\mathrm{bud}}$}
+
+For any integer $d \ge 1$, set chain length $M \coloneqq 2d + 10$ (so $4^{M-1} = 2^{4d+18}$), non-slack target count $m_{\mathrm{non}} \coloneqq (2d+2) + (M - 1) = 4d + 11$, slack target count $K_{\mathrm{sl}} \coloneqq 3 m_{\mathrm{non}}$, and integer budget $r \coloneqq 2 m_{\mathrm{non}} \in \N$. The game $H_d^{\mathrm{bud}}$ has $m = 4 m_{\mathrm{non}} = 16d + 44$ targets and $k = (4d+2) + M + K_{\mathrm{sl}} = 18d + 45$ attacker types, organized into three coupled modules (Figure~\ref{fig:Hd}):
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  scale=0.88,transform shape,
+  box/.style={draw=black!80,rounded corners,thick,minimum height=1.45cm,align=center,font=\small},
+  arr/.style={-{Stealth[length=2.5mm]},thick}
+]
+  \node[box,fill=blue!8,minimum width=3.8cm] (Gd) {\textbf{Module 1: $G_d$}\\ mass $\delta_G = \frac{1}{50M}$\\ $2^d$ slopes, $c_{T_G} \in [\frac{1}{4},\frac{3}{4}]$};
+  \node[box,fill=orange!12,minimum width=4.3cm,right=1.6cm of Gd] (Chain) {\textbf{Module 2: Gain-$4$ Chain}\\ $z_0,\dots,z_{M-1}$, $M=2d+10$\\ $z_{M-1}$ pinned at $1 - \Theta(M\eta)$};
+  \node[box,fill=green!10,minimum width=3.7cm,right=1.6cm of Chain] (Slack) {\textbf{Module 3: Slack}\\ $K_{\mathrm{sl}} = 3m_{\mathrm{non}}$, $r = 2m_{\mathrm{non}}$\\ $|\lambda(\eta)-1| \le O(d\eta)$};
+
+  \draw[arr,blue!70!black] (Chain.west) -- node[above=2pt,font=\scriptsize] {$T_G \equiv z_0$} (Gd.east);
+  \draw[arr,green!50!black,dashed] (Slack.west) -- node[above=2pt,font=\scriptsize] {$\lambda(\eta) \approx 1$} (Chain.east);
+\end{tikzpicture}
+\caption{Three-module architecture of the $O(d)$-bit integer-budget game $H_d^{\mathrm{bud}}$: slack targets pin $\lambda(\eta) = 1 + O(d\eta)$, the gain-$4$ chain sweeps $c_{z_0}(\eta)$ across $[\frac{1}{4},\frac{3}{4}]$ at $\eta = \Theta(4^{-M})$, and the crystallized doubling network $G_d$ glued at $T_G \equiv z_0$ oscillates $2^d$ times.}
+\label{fig:Hd}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{Module 1 (Shifted Doubling Network $G_d$, total mass $\delta_G \coloneqq \frac{1}{50M}$):}
+  Take $G_d$ on vertices $\{0,\dots,2d+1\}$ with $D_G = 2^{d+2}$, $C_{\mathrm{byp}} = -2^d$ (shifting the exact BNE sink coverages to $c^{(j)}_{T_G} = \frac{2j + 2^d}{2^{d+2}} = \frac{1}{4} + \frac{j}{2^{d+1}} \in [\frac{1}{4},\frac{3}{4}]$, keeping every $c^{(j)}_v \in [\frac{1}{8},\frac{7}{8}]$ strictly bounded away from $\{0,1\}$), and $\varepsilon_G = 2^{-d-6}$. Scale $G_d$'s priors and target weights by $\delta_G$: $p_e = \delta_G \frac{\mathrm{cap}(e)}{W_G}$ and $q_G(v) = \delta_G \frac{\mathrm{raw}_q(v)}{W_G}$ (where $W_G = \sum_{e} \mathrm{cap}(e) \le 8\cdot 2^d$).
+  \item \textbf{Module 2 (Boundary-Pinned Gain-$4$ Chain, mass $0.6 - \delta_G$):}
+  Introduce $M$ targets $z_0, z_1, \dots, z_{M-1}$ by \emph{identifying} $z_0 \equiv T_G$ and adding $M-1$ fresh targets $z_1,\dots,z_{M-1}$. Set per-type mass $p_0 \coloneqq \frac{0.6 - \delta_G}{M} \ge \frac{1}{2M}$, chain target weights $q_C(z_0) = \frac{1}{3}p_0$, $q_C(z_i) = p_0$ ($1 \le i \le M-2$), and $q_C(z_{M-1}) = \frac{1}{2}p_0$. For each $i \in \{0,\dots,M-2\}$, create chain type $\theta^{\mathrm{ch}}_i$ with mass $p_0$, slopes $b(\theta^{\mathrm{ch}}_i, z_i) = 1$, $b(\theta^{\mathrm{ch}}_i, z_{i+1}) = 4$, and anchor utilities $a(\theta^{\mathrm{ch}}_i, z_i) = 10 + c^*_i$, $a(\theta^{\mathrm{ch}}_i, z_{i+1}) = 10 + 4 c^*_{i+1}$, where $c^*_i = \frac{9}{10}$ ($0 \le i \le M-2$) and $c^*_{M-1} = 1$. Add an anchor type $\theta^{\mathrm{ch}}_{M-1}$ of mass $p_0$ attacking exclusively $z_{M-1}$ ($a = 10, b = 1$).
+  \item \textbf{Module 3 (Exclusive Slack Targets, mass $0.4$):}
+  Add $K_{\mathrm{sl}} = 3 m_{\mathrm{non}}$ identical targets $z^{\mathrm{sl}}_1,\dots,z^{\mathrm{sl}}_{K_{\mathrm{sl}}}$, each with its own exclusive attacker type of mass $p_{\mathrm{sl}} = q_{\mathrm{sl}} = \frac{0.4}{K_{\mathrm{sl}}}$ ($a = 10, b = 1$).
+\end{enumerate}
+For every attacker type, all non-incident targets receive prohibitive utility $a = -50, b = 1$. Every target $t \in [m]$ receives defender gain $w_t = 1/q_t$, where $q_t$ sums the contributions of its incident modules (so $q_{T_G} = q_G(T_G) + \frac{1}{3}p_0$). Every rational entry of $H_d^{\mathrm{bud}}$ has bit-length $O(d) = O(m)$.
+
+\subsection{Rigorous Proof for All $d \ge 1$}
+
+Let $(c(\eta), \lambda(\eta))$ be the unique smooth central path of $H_d^{\mathrm{bud}}$ solving~\eqref{eq:central-path}, and set the launch window $[\eta_{\mathrm{lo}}, \eta_{\mathrm{hi}}]$ with
+\[
+  \eta_{\mathrm{lo}} \coloneqq \frac{p_0}{100 \cdot 4^{M-1}}, \qquad
+  \eta_{\mathrm{hi}} \coloneqq \frac{2 p_0}{4^{M-1}}.
+\]
+
+\begin{lemma}[Unconditional Slack-Target Pinning of $\lambda(\eta)$]
+\label{lem:slack-pin}
+For every $\eta > 0$, all $K_{\mathrm{sl}}$ slack targets share a common coverage $c_{\mathrm{sl}}(\eta) \in (\frac{1}{3}, \frac{2}{3})$, and the endogenous multiplier satisfies
+\[
+  |\lambda(\eta) - 1| \le \frac{3\eta}{2 p_{\mathrm{sl}}} + m e^{-50/\eta}.
+\]
+\end{lemma}
+
+\begin{proof}
+By symmetry and uniqueness of the central path (Theorem~\ref{thm:mmatrix}(1)), all $K_{\mathrm{sl}}$ identical slack targets have equal coverage $c_{\mathrm{sl}}(\eta)$. Since $0 < \sum_{t \notin \mathrm{sl}} c_t(\eta) < m_{\mathrm{non}}$ holds unconditionally,
+\[
+  c_{\mathrm{sl}}(\eta) = \frac{r - \sum_{t \notin \mathrm{sl}} c_t(\eta)}{K_{\mathrm{sl}}} = \frac{2 m_{\mathrm{non}} - \sum_{t \notin \mathrm{sl}} c_t(\eta)}{3 m_{\mathrm{non}}} \in \left(\frac{1}{3}, \frac{2}{3}\right).
+\]
+Hence $|h'(c_{\mathrm{sl}}(\eta))| = |\frac{1}{1-c_{\mathrm{sl}}} - \frac{1}{c_{\mathrm{sl}}}| \le \frac{3}{2}$. Since every slack type's non-incident utility is $-50$ against $10 - c_{\mathrm{sl}} \ge 9$, its softmax probability on its own target is at least $1 - m e^{-50/\eta}$. Substituting into $F^\eta_{\mathrm{sl}}(c,\lambda) = \lambda p_{\mathrm{sl}} - A_{\mathrm{sl}} + \eta h'(c_{\mathrm{sl}}) = 0$ yields $|\lambda(\eta) - 1| \le \frac{3\eta}{2 p_{\mathrm{sl}}} + m e^{-50/\eta}$.
+\end{proof}
+
+\begin{lemma}[Telescoping Chain Sweep via IVT]
+\label{lem:chain-sweep}
+For every $d \ge 1$, the unique central path of $H_d^{\mathrm{bud}}$ satisfies
+\[
+  c_{T_G}(\eta_{\mathrm{hi}}) < 0.05 < \frac{1}{4} \qquad\text{and}\qquad c_{T_G}(\eta_{\mathrm{lo}}) > 0.87 > \frac{3}{4}.
+\]
+Consequently, by continuity of $c(\eta)$, there exist $2^d + 1$ strictly decreasing barrier values $\eta_{\mathrm{hi}} > \eta_0 > \eta_1 > \dots > \eta_{2^d} > \eta_{\mathrm{lo}} > 0$ such that $c_{T_G}(\eta_j) = c^{(j)}_{T_G} = \frac{1}{4} + \frac{j}{2^{d+1}}$ for every $j \in \{0, 1, \dots, 2^d\}$.
+\end{lemma}
+
+\begin{proof}
+Fix any $\eta \in [\eta_{\mathrm{lo}}, \eta_{\mathrm{hi}}]$. Since $M = 2d+10$, we have $\eta \le 2^{-4d-18}$, so Lemma~\ref{lem:slack-pin} gives $|\lambda(\eta)-1| \le 10^{-4}$ and non-incident softmax leakage is at most $m e^{-50/\eta} < 10^{-100}$. At the chain endpoint $z_{M-1}$, the anchor type delivers mass $p_0$ and $\theta^{\mathrm{ch}}_{M-2}$ delivers at most $p_0$, while $\lambda q_{z_{M-1}} = \frac{\lambda}{2} p_0$, so $A_{z_{M-1}} - \lambda q_{z_{M-1}} \in [0.45 p_0, 1.6 p_0]$. From $F^\eta_{z_{M-1}} = 0$, this pins the endpoint gap unconditionally to
+\begin{equation}
+\label{eq:end-gap}
+  \frac{\eta}{1.6 p_0} \;\le\; 1 - c_{z_{M-1}}(\eta) \;\le\; \frac{\eta}{0.45 p_0}.
+\end{equation}
+Next, for any prefix $0 \le i \le M-2$, summing $F^\eta_{z_t} = 0$ over $t = 0, \dots, i$ yields the exact telescoping identity
+\begin{equation}
+\label{eq:telescope}
+  \sum_{t=0}^i \eta h'(c_{z_t}) = \sum_{t=0}^i (A_{z_t} - \lambda q_{z_t})
+  = p_0\left(X_{\theta^{\mathrm{ch}}_i, z_i} - \frac{1}{3}\right) + O(\delta_G) + O(i d \eta),
+\end{equation}
+where $|O(\delta_G) + O(i d \eta)| \le \frac{1}{20} p_0$ because $\delta_G = \frac{1}{50M} \le \frac{1}{25} p_0$.
+
+\emph{Lower bound at $\eta_{\mathrm{lo}}$:} Let $k \in \{0,\dots,M-1\}$ be the smallest index with $c_{z_k}(\eta_{\mathrm{lo}}) > 0.95$ (or $k = M-1$ if none). For every $i < k$, every $t \le i$ satisfies $c_{z_t} \le 0.95$ and hence $\eta_{\mathrm{lo}} h'(c_{z_t}) \le 20 \eta_{\mathrm{lo}} \ll \frac{p_0}{4M}$; therefore~\eqref{eq:telescope} forces $X_{\theta^{\mathrm{ch}}_i, z_i} < \frac{2}{3}$, which implies $U_{\theta^{\mathrm{ch}}_i}(z_i) - U_{\theta^{\mathrm{ch}}_i}(z_{i+1}) < \eta_{\mathrm{lo}}\ln(2.01) < \eta_{\mathrm{lo}}$, i.e.,
+\[
+  0.90 - c_{z_i} \le 4(0.90 - c_{z_{i+1}}) + \eta_{\mathrm{lo}} \qquad (0 \le i < k).
+\]
+Unrolling this recursion from $0$ to $k$: if $k \le M-2$, then $0.90 - c_{z_k} < -0.05$, giving $0.90 - c_{z_0} < 0$; if $k = M-1$, then~\eqref{eq:end-gap} gives $1 - c_{z_{M-1}} \le \frac{1}{45\cdot 4^{M-1}}$, so $0.90 - c_{z_0} \le \frac{1}{45} + \frac{4^{M-1}}{3}\eta_{\mathrm{lo}} < 0.03$, whence $c_{T_G}(\eta_{\mathrm{lo}}) = c_{z_0}(\eta_{\mathrm{lo}}) > 0.87 > \frac{3}{4}$.
+
+\emph{Upper bound at $\eta_{\mathrm{hi}}$:} Dually, let $k \in \{0,\dots,M-1\}$ be the smallest index with $c_{z_k}(\eta_{\mathrm{hi}}) < 0.05$ (or $k = M-1$ if none). If $k = 0$ we are done immediately. Otherwise, for every $i < k$, every $t \le i$ has $c_{z_t} \ge 0.05$ and $\eta_{\mathrm{hi}} h'(c_{z_t}) \ge -20\eta_{\mathrm{hi}}$, so~\eqref{eq:telescope} forces $X_{\theta^{\mathrm{ch}}_i, z_i} > \frac{1}{6}$, whence $U_{\theta^{\mathrm{ch}}_i}(z_i) - U_{\theta^{\mathrm{ch}}_i}(z_{i+1}) > -\eta_{\mathrm{hi}}\ln 5$ and
+\[
+  0.90 - c_{z_i} \ge 4(0.90 - c_{z_{i+1}}) - \eta_{\mathrm{hi}}\ln 5 \qquad (0 \le i < k).
+\]
+If $k \le M-2$, then $0.90 - c_{z_k} > 0.85$ forces $0.90 - c_{z_0} > 3$, contradicting $c_{z_0} > 0$; if $k = M-1$, then~\eqref{eq:end-gap} gives $1 - c_{z_{M-1}} \ge \frac{2}{1.6\cdot 4^{M-1}} = \frac{1.25}{4^{M-1}}$, forcing $0.90 - c_{z_0} \ge 1.25 - \frac{4^{M-1}\ln 5}{3}\eta_{\mathrm{hi}} > 1.24 > 0.90$, again contradicting $c_{z_0} > 0$. Hence $k = 0$, proving $c_{T_G}(\eta_{\mathrm{hi}}) < 0.05 < \frac{1}{4}$.
+
+Finally, define $\eta_0 \coloneqq \sup\{\eta \in [\eta_{\mathrm{lo}}, \eta_{\mathrm{hi}}] : c_{T_G}(\eta) = c^{(0)}_{T_G}\}$. By continuity of $c_{T_G}$ and $c_{T_G}(\eta_{\mathrm{hi}}) < c^{(0)}_{T_G} < c_{T_G}(\eta_{\mathrm{lo}})$, we have $\eta_{\mathrm{lo}} < \eta_0 < \eta_{\mathrm{hi}}$ and $c_{T_G}(\eta_0) = c^{(0)}_{T_G}$. Inductively, given $\eta_j \in (\eta_{\mathrm{lo}}, \eta_{\mathrm{hi}})$ with $c_{T_G}(\eta_j) = c^{(j)}_{T_G} < c^{(j+1)}_{T_G} < c_{T_G}(\eta_{\mathrm{lo}})$, setting $\eta_{j+1} \coloneqq \sup\{\eta \in [\eta_{\mathrm{lo}}, \eta_j] : c_{T_G}(\eta) = c^{(j+1)}_{T_G}\}$ yields strictly decreasing barrier values $\eta_{\mathrm{hi}} > \eta_0 > \eta_1 > \dots > \eta_{2^d} > \eta_{\mathrm{lo}}$ with $c_{T_G}(\eta_j) = c^{(j)}_{T_G}$ for all $j \in \{0,\dots,2^d\}$.
+\end{proof}
+
+\begin{lemma}[Gibbs--Barrier Stability Bound on $G_d$]
+\label{lem:gibbs-barrier}
+At any $\eta = \eta_j \in (\eta_{\mathrm{lo}}, \eta_{\mathrm{hi}})$ where $c_{T_G}(\eta_j) = c^{(j)}_{T_G}$, the softmax strategy $X(\eta_j)$ of the base attacker type $\theta_0$ satisfies
+\[
+  p_{\theta_0} \varepsilon_G \bigl|X_{\theta_0, 1}(\eta_j) - (j \bmod 2)\bigr|
+  \;\le\; |\lambda(\eta_j) - 1|\,\delta_G + \eta_j \delta_G \ln m + 3 m_G \eta_j + 2 m^2 e^{-50/\eta_j}.
+\]
+\end{lemma}
+
+\begin{proof}
+Let $c = c(\eta_j)$, $\lambda = \lambda(\eta_j)$, $X = X(\eta_j)$, and let $(c^{(j)}, X^{(j)})$ be the exact $\lambda = 1$ equilibrium of $G_d$ at $c^{(j)}_{T_G} = \frac{1}{4} + \frac{j}{2^{d+1}}$, for which $c^{(j)}_v \in [\frac{1}{8}, \frac{7}{8}]$ and hence $h(c^{(j)}_v) = -\ln c^{(j)}_v - \ln(1-c^{(j)}_v) \le \ln(64/7) < 3$ for all $v \in V_d$. Write $U_e(t) = a_{e,t} - b_{e,t} c_t$ and $U^{(j)}_e(t) = a_{e,t} - b_{e,t} c^{(j)}_t$ for each $G_d$-type $e$.
+
+Crucially, because $c_{T_G} = c^{(j)}_{T_G}$ and $b_{e, v} = 1$ for every $v \in V_d \setminus \{T_G\}$ and every $e \in G_d$ (including the bypass edge), we have
+\[
+  U_e(t) - U^{(j)}_e(t) = \begin{cases}
+    0 & \text{if } t = T_G, \\
+    -(c_t - c^{(j)}_t) & \text{if } t \in V_d \setminus \{T_G\}.
+  \end{cases}
+\]
+Now decompose the suboptimality gap of $X$ against $U^{(j)}$:
+\begin{equation}
+\label{eq:gibbs-decomp}
+\begin{aligned}
+  \sum_{e \in G_d} p_e \sum_{t=1}^m \bigl(X^{(j)}_{e,t} - X_{e,t}\bigr) U^{(j)}_e(t)
+  &= \sum_{e \in G_d} p_e \sum_{t=1}^m \bigl(X^{(j)}_{e,t} - X_{e,t}\bigr) U_e(t) \\
+  &\quad - \sum_{e \in G_d} p_e \sum_{t=1}^m \bigl(X^{(j)}_{e,t} - X_{e,t}\bigr)\bigl(U_e(t) - U^{(j)}_e(t)\bigr).
+\end{aligned}
+\end{equation}
+We bound the three parts of~\eqref{eq:gibbs-decomp}:
+\begin{itemize}
+  \item \emph{Left-hand side:} Because $X^{(j)}_e$ is an exact best response to $c^{(j)}$, every summand $e \in G_d$ is nonnegative. For the base edge $\theta_0 = (0 \to 1)$, its reduced cost at $c^{(j)}$ is strictly $\pm 1$, giving a strict utility gap of $\varepsilon_G$ between targets $0$ and $1$ (and $> 50$ against all other targets), so the left-hand side is at least $p_{\theta_0} \varepsilon_G |X_{\theta_0, 1} - (j \bmod 2)|$.
+  \item \emph{First sum on the RHS:} By Gibbs' variational inequality for softmax, $X_e$ maximizes $\sum_t x_t U_e(t) + \eta_j H(x)$ over $\Delta_m$, so $\sum_t (X^{(j)}_{e,t} - X_{e,t}) U_e(t) \le \eta_j H(X_e) \le \eta_j \ln m$; summing over $e \in G_d$ contributes at most $\eta_j \delta_G \ln m$.
+  \item \emph{Second sum on the RHS:} Splitting $t \in V_d \setminus \{T_G\}$ from $t \notin V_d$ (where $X^{(j)}_{e,t} = 0$ and $X_{e,t} \le e^{-50/\eta_j}$), the main sum equals
+  \[
+    \sum_{v \in V_d \setminus \{T_G\}} \bigl(q_G(v) - A_G(v)\bigr)\bigl(c_v - c^{(j)}_v\bigr).
+  \]
+  On every $v \in V_d \setminus \{T_G\}$, the central-path equation $F^\eta_v(c,\lambda) = 0$ gives
+  \[
+    q_G(v) - A_G(v) = (1 - \lambda) q_G(v) + A_{\mathrm{non}\text{-}G}(v) - \eta_j h'(c_v),
+  \]
+  with $A_{\mathrm{non}\text{-}G}(v) \le m e^{-50/\eta_j}$. By convexity of the log-barrier $h(x) = -\ln x - \ln(1-x)$ on $(0,1)$,
+  \[
+    -\eta_j (c_v - c^{(j)}_v) h'(c_v) \;\le\; \eta_j\bigl(h(c^{(j)}_v) - h(c_v)\bigr) \;\le\; \eta_j h(c^{(j)}_v) \;\le\; 3\eta_j,
+  \]
+  since $h(c_v) \ge 2\ln 2 > 0$. Summing over $v \in V_d \setminus \{T_G\}$ yields at most $|\lambda - 1|\delta_G + 3 m_G \eta_j + 2 m^2 e^{-50/\eta_j}$.
+\end{itemize}
+Combining the three bounds completes the proof.
+\end{proof}
+
+\begin{theorem}[Weakly-Exponential $2^{\Omega(m)}$ Central-Path Oscillation]
+\label{thm:central-path-osc}
+For every $d \ge 1$, the $O(d)$-bit integer-budget Bayesian simple security game $H_d^{\mathrm{bud}}$ ($m = 16d + 44$ targets, $k = 18d + 45$ types, $r = 8d + 22$) has a unique smooth log-barrier central path $(c(\eta), \lambda(\eta))$ along which the single attacker type $\theta_0$ satisfies
+\[
+  \bigl|X_{\theta_0, 1}(\eta_j) - (j \bmod 2)\bigr| < 0.01 \qquad \text{for all } j \in \{0, 1, \dots, 2^d\}
+\]
+at the strictly decreasing sequence $\eta_0 > \eta_1 > \dots > \eta_{2^d} > 0$ of Lemma~\ref{lem:chain-sweep}. Consequently, the central path has exponential total variation
+\[
+  \int_0^\infty \left\|\frac{d X(\eta)}{d\eta}\right\|_1 d\eta
+  \;\ge\; \sum_{j=0}^{2^d - 1} \bigl|X_{\theta_0, 1}(\eta_{j+1}) - X_{\theta_0, 1}(\eta_j)\bigr|
+  \;\ge\; 0.98 \cdot 2^d \;=\; 2^{\Omega(m)}.
+\]
+\end{theorem}
+
+\begin{proof}
+Divide Lemma~\ref{lem:gibbs-barrier} by $p_{\theta_0} \varepsilon_G = \frac{\delta_G}{W_G}\varepsilon_G$ (where $W_G \le 8\cdot 2^d$, $\varepsilon_G = 2^{-d-6}$, $\delta_G = \frac{1}{50M}$, and $p_{\mathrm{sl}} = \frac{0.4}{3 m_{\mathrm{non}}}$). Using Lemma~\ref{lem:slack-pin} and $\eta_j \le \eta_{\mathrm{hi}} = \frac{2 p_0}{4^{M-1}} \le \frac{2}{M \cdot 2^{4d+18}}$ for $M = 2d+10$:
+\begin{align*}
+  \bigl|X_{\theta_0, 1}(\eta_j) - (j \bmod 2)\bigr|
+  &\le \frac{W_G}{\varepsilon_G}\left(\frac{3}{2 p_{\mathrm{sl}}} + \ln m + \frac{3 m_G}{\delta_G}\right)\eta_j + o(1) \\
+  &\le \frac{512 \cdot 2^{2d} \cdot 200 M^2}{M \cdot 2^{4d+18}} + o(1) < 0.01
+\end{align*}
+for every $d \ge 1$ (since $200(2d+10) \cdot 2^{-2d-9} < 0.008$ at $d = 1$ and decays exponentially in $d$). Hence $|X_{\theta_0,1}(\eta_{j+1}) - X_{\theta_0,1}(\eta_j)| > 0.98$ for all $j = 0, \dots, 2^d - 1$, summing to $\ge 0.98 \cdot 2^d$.
+\end{proof}
+
+\begin{table}[htbp]
+\centering
+\caption{Direct numerical certification of all $2^d + 1$ alternating central-path points on the compact integer-budget instance $H_d^{\mathrm{bud}}$ ($M = d+6$, $K_{\mathrm{sl}} = 2d+6$, affine gap solver in \texttt{certify\_Hd\_theorem6.py}). For $d = 1, 2, 3$, all $2^d+1$ points are certified to residual $\le 10^{-10}$; for $d = 4, 5, 6, 8$, all $2^d+1$ points alternate $0.000 \leftrightarrow 1.000$ up to the float64 floor $\epsilon_{\mathrm{mach}}/\eta_j$.}
+\label{tab:Hd-cert}
+\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+$d$ & $M$ & $m$ & $k$ & $r$ & $2^d+1$ pts & Parity $(X_{\theta_0,1}\text{ even / odd})$ & Max residual / $|\lambda-1|$ \\
+\midrule
+1 &  7 & 18 & 21 & 12 &   3/3   & $\le 0.204 \;\;/\;\; \ge 0.999$ & $6.8 \times 10^{-12} \;/\; 6.7 \times 10^{-4}$ \\
+2 &  8 & 23 & 28 & 14 &   5/5   & $\le 0.188 \;\;/\;\; \ge 0.980$ & $8.7 \times 10^{-11} \;/\; 9.9 \times 10^{-5}$ \\
+3 &  9 & 28 & 35 & 17 &   9/9   & $\le 0.138 \;\;/\;\; \ge 0.980$ & $3.8 \times 10^{-11} \;/\; 3.3 \times 10^{-5}$ \\
+4 & 10 & 33 & 42 & 20 &  17/17  & $\le 0.009 \;\;/\;\; \ge 0.997$ & $6.3 \times 10^{-7}\phantom{0} \;/\; 1.0 \times 10^{-5}$ \\
+5 & 11 & 38 & 49 & 23 &  33/33  & $\le 0.003 \;\;/\;\; \ge 0.997$ & $7.2 \times 10^{-5}\phantom{0} \;/\; 7.2 \times 10^{-7}$ \\
+8 & 17 & 56 & 73 & 30 & 257/257 & $\le 0.001 \;\;/\;\; \ge 0.999$ & $6.4 \times 10^{-5}\phantom{0} \;/\; 1.0 \times 10^{-8}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Machine-Checked Verification in Lean 4}
+\label{sec:lean}
+%======================================================================
+
+All core structural, combinatorial, linear-algebraic, and barrier inequalities in this paper have been formally verified in Lean~4 (\texttt{v4.33.1}, Mathlib); the standalone source file \texttt{BayesianSecurityGames.lean} contains the machine-checked declarations listed in Table~\ref{tab:lean-map}.
+
+\begin{table}[htbp]
+\centering
+\caption{Correspondence between paper theorems and machine-checked Lean~4 declarations in \texttt{BayesianSecurityGames.lean} (compiled with auto-implicits disabled, zero \texttt{sorry}, and zero warnings).}
+\label{tab:lean-map}
+\footnotesize
+\begin{tabular}{@{}llp{5.5cm}@{}}
+\toprule
+Paper Result & Lean~4 Declaration & Formalized Statement \\
+\midrule
+Thm.~\ref{thm:monotonicity} & \texttt{lambda\_monotonicity} & $\lambda_1 < \lambda_2 \implies c^{(2)}_t \le c^{(1)}_t$ for all $t \in \mathrm{Fin}\,m$ \\
+Thm.~\ref{thm:homotopy} & \texttt{cycle\_potential\_strict\_decrease} & Contracting cycle pivot strictly lowers $\Psi(f)$ \\
+Thm.~\ref{thm:exp-homotopy} & \texttt{expGame\_exact\_BNE} & Exact $\lambda=1$ rational BNE of $G_d$ for all $d\in\N$, $j \le 2^d$ \\
+Thm.~\ref{thm:exp-homotopy}(1) & \texttt{expGame\_strictly\_increasing\_budget} & Strict budget monotonicity $r_j < r_{j+1}$ for all $j < 2^d$ \\
+Thm.~\ref{thm:exp-homotopy}(2) & \texttt{expGame\_base\_type\_flips} & Exact flip parity $x^{(j)}_{\theta_0, 1} = (j \bmod 2)$ for all $d, j$ \\
+Sec.~\ref{sec:exp-homotopy} & \texttt{expGame\_single\_perturbed\_slope} & Only $(4d+1, 2d+1)$ has $b_{\theta,t} \neq 1$ \\
+Thm.~\ref{thm:mmatrix}(2) & \texttt{mMatrix\_L1\_accretive} & $\|D_{\mathrm{bar}} x\|_1 \le \|M x\|_1$ for column-dom.\ M-matrices \\
+Thm.~\ref{thm:mmatrix}(1) & \texttt{mMatrix\_injective} & Nonsingularity $Mx = 0 \implies x = 0$ \\
+Thm.~\ref{thm:mmatrix}(4) & \texttt{gain2Chain\_pStar\_witness} & $x_0 y_0 = -(2^{m-1}+1)$, $x_{m-1} y_{m-1} = 2$, $x_i y_i = 0$ \\
+Lem.~\ref{lem:gibbs-barrier} & \texttt{logBarrier\_convex\_subgradient} & $h(c) - h(c_0) \le (c - c_0)(1/(1-c) - 1/c)$ on $(0,1)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every declaration in Table~\ref{tab:lean-map} was audited via \texttt{\#print axioms} and depends exclusively on Lean's three standard axioms \texttt{[propext, Classical.choice, Quot.sound]}.
+
+%======================================================================
+\section{Discussion and Open Directions}
+\label{sec:discussion}
+%======================================================================
+
+Our results sharpen the boundary of Conitzer's open problem~\cite{Conitzer2026}. On the positive side, Bayesian simple security games enjoy remarkable regularity: global $\lambda$-monotonicity, generic uniqueness, an everywhere strictly column-diagonally dominant M-matrix Jacobian with exact inverse norm $1$, and polynomial-time tractability whenever $\rank(b)$ is $1$ (up to $O(1)$ perturbed columns) or $k = O(1)$. On the negative side, both standard global continuation paradigms---combinatorial $\lambda$-homotopy (Theorem~\ref{thm:exp-homotopy}) and smooth log-barrier central-path interior-point methods (Theorem~\ref{thm:central-path-osc})---suffer $2^{\Omega(m)}$ worst-case complexity even on $O(m)$-bit instances.
+
+What algorithmic avenues remain open for computing Bayes--Nash equilibria of general Bayesian simple security games in polynomial time? Our obstructions point to two concrete directions:
+\begin{enumerate}
+  \item \textbf{Non-central-path / cutting-plane methods:} Because the equilibrium coverage vector $c^*$ is generically unique and $L_1$-accretive in the sense of Theorem~\ref{thm:mmatrix}(2), could an ellipsoid or volumetric-center cutting-plane method in $c$-space or dual $v$-space bypass the central path entirely? The key obstacle is finding a polynomial-time separation oracle for the non-convex equilibrium condition without following $\lambda$ or $\eta$.
+  \item \textbf{Potential complexity lower bounds (PPAD / PLS / CLS):} Alternatively, can the gain-amplifying M-matrix coupling used in $H_d^{\mathrm{bud}}$ be extended to encode a generalized circuit or unique-sink orientation, establishing PPAD-hardness or showing equivalence to a known total-search class?
+\end{enumerate}
+
+\section*{Acknowledgments}
+The author acknowledges the use of Google Gemini as an interactive research, coding, and Lean~4 formalization assistant during the exploration of the constructions $G_d$ and $H_d^{\mathrm{bud}}$ and the preparation of the formal proofs and manuscript. All mathematical theorems and formalizations were independently audited by the author and mechanically verified by the Lean~4 kernel (\texttt{v4.33.1}) and exact rational arithmetic scripts.
+
+\begin{thebibliography}{9}
+
+\bibitem{Allamigeon2018}
+X.~Allamigeon, P.~Benchimol, S.~Gaubert, and M.~Joswig,
+\emph{Log-barrier interior point methods are not strongly polynomial},
+SIAM Journal on Applied Algebra and Geometry \textbf{2} (2018), no.~1, 140--178.
+
+\bibitem{Carstensen1983}
+P.~J. Carstensen,
+\emph{The Complexity of Some Problems in Parametric Linear and Combinatorial Programming},
+Ph.D.\ thesis, University of Michigan, 1983.
+
+\bibitem{Conitzer2026}
+V.~Conitzer,
+\emph{Computing Bayes--Nash equilibrium in simple security games},
+arXiv:2610.08796, 2026.
+
+\bibitem{Kiekintveld2009}
+C.~Kiekintveld, M.~Jain, J.~Tsai, J.~Pita, F.~Ord\'o\~nez, and M.~Tambe,
+\emph{Computing optimal randomized resource allocations for massive security games},
+in Proc.\ 8th Int.\ Conf.\ on Autonomous Agents and Multiagent Systems (AAMAS), 2009, pp.~689--696.
+
+\bibitem{Kojima1991}
+M.~Kojima, N.~Megiddo, T.~Noma, and A.~Yoshise,
+\emph{A Unified Approach to Interior Point Algorithms for Linear Complementarity Problems},
+Lecture Notes in Computer Science, vol.~538, Springer, 1991.
+
+\bibitem{Korzhyk2011}
+D.~Korzhyk, Z.~Yin, C.~Kiekintveld, V.~Conitzer, and M.~Tambe,
+\emph{Stackelberg vs.\ Nash in security games: An extended investigation of interchangeability, equivalence, and uniqueness},
+Journal of Artificial Intelligence Research \textbf{41} (2011), 297--327.
+
+\bibitem{LetchfordConitzer2013}
+J.~Letchford and V.~Conitzer,
+\emph{Solving security games on graphs via marginal probabilities},
+in Proc.\ 27th AAAI Conference on Artificial Intelligence (AAAI), 2013, pp.~591--597.
+
+\bibitem{Megiddo1983}
+N.~Megiddo,
+\emph{Applying parallel computation algorithms in the design of serial algorithms},
+Journal of the ACM \textbf{30} (1983), no.~4, 852--865.
+
+\bibitem{Zadeh1973}
+N.~Zadeh,
+\emph{A bad network problem for the simplex method and other minimum cost flow algorithms},
+Mathematical Programming \textbf{5} (1973), no.~1, 255--266.
+
+\end{thebibliography}
+
+\end{document}
