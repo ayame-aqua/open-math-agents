@@ -1161,6 +1161,68 @@ lemma dPot_base_diff (d j : ℕ) (hj : j ≤ 2 ^ d) :
       rw [hmod] at hih
       omega
 
+/-- Exact Stage-1 potential mod-4 alternation law on `N_d` (`d ≥ 1`, even `j ≤ 2^d`):
+  - if `j % 4 = 0`, all four stage-1 vertices `{0, 1, 2, 3}` share equal potential `π(2)`;
+  - if `j % 4 = 2`, `π(0) = π(1) = π(2) + 2` and `π(3) = π(2) + 4` (driving the `2 ε_G`
+    macroscopic `c`-space oscillation of `c_2(η) - c_3(η)` across `j ≡ 0` vs `2 (mod 4)`). -/
+theorem dPot_stage1_mod4 (d : ℕ) (hd : 1 ≤ d) (j : ℕ) (hj : j ≤ 2 ^ d) (heven : j % 2 = 0) :
+    (j % 4 = 0 →
+      dPot d j ⟨0, by omega⟩ = dPot d j ⟨2, by omega⟩ ∧
+      dPot d j ⟨1, by omega⟩ = dPot d j ⟨2, by omega⟩ ∧
+      dPot d j ⟨3, by omega⟩ = dPot d j ⟨2, by omega⟩) ∧
+    (j % 4 = 2 →
+      dPot d j ⟨0, by omega⟩ = dPot d j ⟨2, by omega⟩ + 2 ∧
+      dPot d j ⟨1, by omega⟩ = dPot d j ⟨2, by omega⟩ + 2 ∧
+      dPot d j ⟨3, by omega⟩ = dPot d j ⟨2, by omega⟩ + 4) := by
+  induction d generalizing j with
+  | zero => omega
+  | succ d ih =>
+    cases d with
+    | zero =>
+      have hj2 : j ≤ 2 := by simpa using hj
+      have hj_cases : j = 0 ∨ j = 2 := by omega
+      rcases hj_cases with rfl | rfl <;> simp [dPot]
+    | succ k =>
+      have hd_ge : 1 ≤ k + 1 := by omega
+      have hpow4 : (2 ^ (k + 1 + 1)) % 4 = 0 := by
+        have : 2 ^ (k + 1 + 1) = 4 * 2 ^ k := by ring
+        omega
+      have hpow_eq : 2 ^ (k + 1 + 1) = 2 * 2 ^ (k + 1) := by ring
+      have hv0 : 0 < 2 * (k + 1) + 2 := by omega
+      have hv1 : 1 < 2 * (k + 1) + 2 := by omega
+      have hv2 : 2 < 2 * (k + 1) + 2 := by omega
+      have hv3 : 3 < 2 * (k + 1) + 2 := by omega
+      by_cases hle : j ≤ 2 ^ (k + 1)
+      · have hih := ih hd_ge j hle heven
+        have h0 : dPot (k + 1 + 1) j ⟨0, by omega⟩ = dPot (k + 1) j ⟨0, hv0⟩ := by simp [dPot, hv0, hle]
+        have h1 : dPot (k + 1 + 1) j ⟨1, by omega⟩ = dPot (k + 1) j ⟨1, hv1⟩ := by simp [dPot, hv1, hle]
+        have h2 : dPot (k + 1 + 1) j ⟨2, by omega⟩ = dPot (k + 1) j ⟨2, hv2⟩ := by simp [dPot, hv2, hle]
+        have h3 : dPot (k + 1 + 1) j ⟨3, by omega⟩ = dPot (k + 1) j ⟨3, hv3⟩ := by simp [dPot, hv3, hle]
+        rw [h0, h1, h2, h3]
+        exact hih
+      · set j' : ℕ := 2 ^ (k + 1 + 1) - j
+        have hj'_le : j' ≤ 2 ^ (k + 1) := by omega
+        have hj'_even : j' % 2 = 0 := by omega
+        have hih := ih hd_ge j' hj'_le hj'_even
+        have h0 : dPot (k + 1 + 1) j ⟨0, by omega⟩ = (2 * j - 2 ^ (k + 1 + 1)) + dPot (k + 1) j' ⟨0, hv0⟩ := by
+          simp [dPot, hv0, hle, j']
+        have h1 : dPot (k + 1 + 1) j ⟨1, by omega⟩ = (2 * j - 2 ^ (k + 1 + 1)) + dPot (k + 1) j' ⟨1, hv1⟩ := by
+          simp [dPot, hv1, hle, j']
+        have h2 : dPot (k + 1 + 1) j ⟨2, by omega⟩ = (2 * j - 2 ^ (k + 1 + 1)) + dPot (k + 1) j' ⟨2, hv2⟩ := by
+          simp [dPot, hv2, hle, j']
+        have h3 : dPot (k + 1 + 1) j ⟨3, by omega⟩ = (2 * j - 2 ^ (k + 1 + 1)) + dPot (k + 1) j' ⟨3, hv3⟩ := by
+          simp [dPot, hv3, hle, j']
+        rw [h0, h1, h2, h3]
+        constructor
+        · intro hm0
+          have hm0' : j' % 4 = 0 := by omega
+          have ⟨e0, e1, e3⟩ := hih.1 hm0'
+          exact ⟨by omega, by omega, by omega⟩
+        · intro hm2
+          have hm2' : j' % 4 = 2 := by omega
+          have ⟨e0, e1, e3⟩ := hih.2 hm2'
+          exact ⟨by omega, by omega, by omega⟩
+
 /-- Every `IsBayesNash` with budget strictly in `(0, m)` is an `IsLambdaBNE` for some `lam`. -/
 lemma IsBayesNash.exists_isLambdaBNE {m k : ℕ} {G : SecurityGame m k} {r : ℚ}
     {c : Fin m → ℚ} {x : Fin k → Fin m → ℚ}
@@ -2163,6 +2225,201 @@ theorem ipm_piecewise_linear_lower_bound (N T : ℕ) (hN : 1 ≤ N)
     _ ≤ ∑ _t : Fin T, 2 := Finset.sum_le_sum fun t _ => hS_le_two t
     _ = 2 * T := by simp; ring
 
+/-- **Theorem 7.7 / Corollary 7.8 (`c`-Space Predictor-Corrector Non-Skipping Iteration Lower Bound)**:
+Suppose the coverage central path `c_path : ℝ → Fin m → ℝ` possesses two targets `u, v` whose coverage
+difference `c_path η u - c_path η v` alternates between `≤ ε_G` (even checkpoints) and `≥ 3 * ε_G`
+(odd checkpoints) across `M_chk + 1` strictly decreasing barrier values `η_chk 0 > ... > η_chk M_chk`.
+Then ANY coverage-space IPM generating iterates `c_step 0, ..., c_step T` at monotone `η_step`
+spanning `[η_chk M_chk, η_chk 0]` whose linear predictor segments track `c_path` in `ℓ_∞`-norm
+within `γ_c < ε_G / 2` satisfies `M_chk + 1 ≤ 2 * T`! -/
+theorem ipm_c_space_lower_bound {m : ℕ} (M_chk T : ℕ) (hM : 1 ≤ M_chk)
+    (u v : Fin m) (ε_G γ_c : ℝ) (hgap : γ_c < ε_G / 2)
+    (η_chk : Fin (M_chk + 1) → ℝ)
+    (hchk_strict : ∀ i j : Fin (M_chk + 1), i < j → η_chk j < η_chk i)
+    (η_step : Fin (T + 1) → ℝ)
+    (_hstep_anti : ∀ i j : Fin (T + 1), i ≤ j → η_step j ≤ η_step i)
+    (hstart : η_chk ⟨0, by omega⟩ ≤ η_step ⟨0, by omega⟩)
+    (hend : η_step ⟨T, by omega⟩ ≤ η_chk ⟨M_chk, by omega⟩)
+    (c_path : ℝ → Fin m → ℝ)
+    (halt_even : ∀ q : Fin (M_chk + 1), q.val % 2 = 0 →
+      c_path (η_chk q) u - c_path (η_chk q) v ≤ ε_G)
+    (halt_odd : ∀ q : Fin (M_chk + 1), q.val % 2 = 1 →
+      3 * ε_G ≤ c_path (η_chk q) u - c_path (η_chk q) v)
+    (c_step : Fin (T + 1) → Fin m → ℝ) (s : Fin T → ℝ → ℝ)
+    (hs_anti : ∀ (t : Fin T) (η₁ η₂ : ℝ),
+      η_step t.succ ≤ η₁ → η₁ ≤ η₂ → η₂ ≤ η_step t.castSucc → s t η₂ ≤ s t η₁)
+    (htrack : ∀ (t : Fin T) (η : ℝ),
+      η_step t.succ ≤ η → η ≤ η_step t.castSucc →
+        ∀ i : Fin m, |(1 - s t η) * c_step t.castSucc i + s t η * c_step t.succ i - c_path η i| ≤ γ_c) :
+    M_chk + 1 ≤ 2 * T := by
+  classical
+  have hcover : ∀ (K : ℕ) (g : Fin (K + 1) → ℝ) (y : ℝ),
+      g ⟨K, by omega⟩ ≤ y → y ≤ g ⟨0, by omega⟩ →
+      (K = 0 ∧ y = g ⟨0, by omega⟩) ∨
+      ∃ t : Fin K, g t.succ ≤ y ∧ y ≤ g t.castSucc := by
+    intro K
+    induction K with
+    | zero =>
+      intro g y hlo hhi
+      exact Or.inl ⟨rfl, le_antisymm hhi hlo⟩
+    | succ k ih =>
+      intro g y hlo hhi
+      by_cases hmid : g ⟨k, by omega⟩ ≤ y
+      · rcases ih (fun i => g i.castSucc) y hmid hhi with ⟨hk0, _⟩ | ⟨t, ht1, ht2⟩
+        · subst hk0; exact Or.inr ⟨⟨0, by omega⟩, hlo, hhi⟩
+        · exact Or.inr ⟨t.castSucc, ht1, ht2⟩
+      · push Not at hmid
+        exact Or.inr ⟨Fin.last k, hlo, le_of_lt hmid⟩
+  have hT_pos : 1 ≤ T := by
+    by_contra hT0; push Not at hT0
+    have hTeq : T = 0 := by omega
+    subst hTeq
+    have hlt : η_chk ⟨M_chk, by omega⟩ < η_chk ⟨0, by omega⟩ :=
+      hchk_strict ⟨0, by omega⟩ ⟨M_chk, by omega⟩ (Fin.lt_def.mpr (by dsimp; omega))
+    linarith
+  have hchk_covered : ∀ q : Fin (M_chk + 1),
+      ∃ t : Fin T, η_step t.succ ≤ η_chk q ∧ η_chk q ≤ η_step t.castSucc := by
+    intro q
+    have hlo : η_step ⟨T, by omega⟩ ≤ η_chk q := by
+      by_cases hqM : q.val = M_chk
+      · have hqeq : q = ⟨M_chk, by omega⟩ := Fin.ext hqM
+        rw [hqeq]; exact hend
+      · exact le_trans hend (le_of_lt (hchk_strict q ⟨M_chk, by omega⟩ (Fin.lt_def.mpr (by dsimp; omega))))
+    have hhi : η_chk q ≤ η_step ⟨0, by omega⟩ := by
+      by_cases hq0 : q.val = 0
+      · have hqeq : q = ⟨0, by omega⟩ := Fin.ext hq0
+        rw [hqeq]; exact hstart
+      · exact le_trans (le_of_lt (hchk_strict ⟨0, by omega⟩ q (Fin.lt_def.mpr (by dsimp; omega)))) hstart
+    rcases hcover T η_step (η_chk q) hlo hhi with ⟨hT0, _⟩ | h
+    · omega
+    · exact h
+  have haff_between : ∀ (a b u0 u1 u2 : ℝ), u0 ≤ u1 → u1 ≤ u2 →
+      min ((1 - u0) * a + u0 * b) ((1 - u2) * a + u2 * b) ≤ (1 - u1) * a + u1 * b ∧
+      (1 - u1) * a + u1 * b ≤ max ((1 - u0) * a + u0 * b) ((1 - u2) * a + u2 * b) := by
+    intro a b u0 u1 u2 h01 h12
+    rcases le_total a b with hab | hba
+    · exact ⟨le_trans (min_le_left _ _) (by nlinarith), le_trans (by nlinarith) (le_max_right _ _)⟩
+    · exact ⟨le_trans (min_le_right _ _) (by nlinarith), le_trans (by nlinarith) (le_max_left _ _)⟩
+  let S : Fin T → Finset (Fin (M_chk + 1)) := fun t =>
+    Finset.univ.filter fun q : Fin (M_chk + 1) =>
+      η_step t.succ ≤ η_chk q ∧ η_chk q ≤ η_step t.castSucc
+  have hS_le_two : ∀ t : Fin T, (S t).card ≤ 2 := by
+    intro t
+    by_contra hgt; push Not at hgt
+    have hne : (S t).Nonempty := Finset.card_pos.mp (by omega)
+    let qmin : Fin (M_chk + 1) := (S t).min' hne
+    let qmax : Fin (M_chk + 1) := (S t).max' hne
+    have hqmin_mem : qmin ∈ S t := Finset.min'_mem (S t) hne
+    have hqmax_mem : qmax ∈ S t := Finset.max'_mem (S t) hne
+    have hsub : S t ⊆ Finset.Icc qmin qmax := fun q hq =>
+      Finset.mem_Icc.mpr ⟨Finset.min'_le (S t) q hq, Finset.le_max' (S t) q hq⟩
+    have hcard_icc : (Finset.Icc qmin qmax).card ≤ qmax.val + 1 - qmin.val := by
+      rw [← Finset.card_image_of_injective _ Fin.val_injective]
+      have hsub_nat : (Finset.Icc qmin qmax).image Fin.val ⊆ Finset.Icc qmin.val qmax.val := by
+        intro n hn
+        rcases Finset.mem_image.mp hn with ⟨q, hq, rfl⟩
+        rcases Finset.mem_Icc.mp hq with ⟨h1, h2⟩
+        exact Finset.mem_Icc.mpr ⟨h1, h2⟩
+      exact (Finset.card_le_card hsub_nat).trans (le_of_eq (Nat.card_Icc _ _))
+    have hcard_le := Finset.card_le_card hsub
+    have hspan : qmin.val + 2 ≤ qmax.val := by omega
+    let q0 : Fin (M_chk + 1) := qmin
+    let q1 : Fin (M_chk + 1) := ⟨qmin.val + 1, by omega⟩
+    let q2 : Fin (M_chk + 1) := ⟨qmin.val + 2, by omega⟩
+    have h01_lt : q0 < q1 := Fin.lt_def.mpr (by simp [q0, q1])
+    have h12_lt : q1 < q2 := Fin.lt_def.mpr (by simp [q1, q2])
+    have h2max_le : q2 ≤ qmax := Fin.le_iff_val_le_val.mpr (by simp [q2]; omega)
+    have hη_min_hi : η_chk q0 ≤ η_step t.castSucc := (Finset.mem_filter.mp hqmin_mem).2.2
+    have hη_max_lo : η_step t.succ ≤ η_chk qmax := (Finset.mem_filter.mp hqmax_mem).2.1
+    have hη2_ge : η_chk qmax ≤ η_chk q2 := by
+      rcases eq_or_lt_of_le h2max_le with heq | hlt
+      · rw [heq]
+      · exact le_of_lt (hchk_strict q2 qmax hlt)
+    have hη1_gt : η_chk q2 < η_chk q1 := hchk_strict q1 q2 h12_lt
+    have hη0_gt : η_chk q1 < η_chk q0 := hchk_strict q0 q1 h01_lt
+    have hs01 : s t (η_chk q0) ≤ s t (η_chk q1) :=
+      hs_anti t (η_chk q1) (η_chk q0) (by linarith) (le_of_lt hη0_gt) hη_min_hi
+    have hs12 : s t (η_chk q1) ≤ s t (η_chk q2) :=
+      hs_anti t (η_chk q2) (η_chk q1) (by linarith) (le_of_lt hη1_gt) (by linarith)
+    let a_d : ℝ := c_step t.castSucc u - c_step t.castSucc v
+    let b_d : ℝ := c_step t.succ u - c_step t.succ v
+    let L : ℝ → ℝ := fun w => (1 - w) * a_d + w * b_d
+    have hL_btw := haff_between a_d b_d (s t (η_chk q0)) (s t (η_chk q1)) (s t (η_chk q2)) hs01 hs12
+    have hdiff_err : ∀ (η : ℝ), η_step t.succ ≤ η → η ≤ η_step t.castSucc →
+        |L (s t η) - (c_path η u - c_path η v)| ≤ 2 * γ_c := by
+      intro η hlo hhi
+      have hu := abs_le.mp (htrack t η hlo hhi u)
+      have hv := abs_le.mp (htrack t η hlo hhi v)
+      have hid : L (s t η) - (c_path η u - c_path η v) =
+          ((1 - s t η) * c_step t.castSucc u + s t η * c_step t.succ u - c_path η u) -
+          ((1 - s t η) * c_step t.castSucc v + s t η * c_step t.succ v - c_path η v) := by
+        dsimp [L, a_d, b_d]; ring
+      rw [hid, abs_le]
+      constructor <;> linarith
+    have he0 := abs_le.mp (hdiff_err (η_chk q0) (by linarith) hη_min_hi)
+    have he1 := abs_le.mp (hdiff_err (η_chk q1) (by linarith) (by linarith))
+    have he2 := abs_le.mp (hdiff_err (η_chk q2) (by linarith) (by linarith))
+    rcases Nat.mod_two_eq_zero_or_one q0.val with h0 | h0
+    · have hm1 : q1.val % 2 = 1 := by simp [q1]; omega
+      have hm2 : q2.val % 2 = 0 := by simp [q2]; omega
+      have hc0 := halt_even q0 h0
+      have hc1 := halt_odd q1 hm1
+      have hc2 := halt_even q2 hm2
+      have hmax_le : max (L (s t (η_chk q0))) (L (s t (η_chk q2))) ≤ ε_G + 2 * γ_c :=
+        max_le (by linarith) (by linarith)
+      have hL1_le : L (s t (η_chk q1)) ≤ ε_G + 2 * γ_c := le_trans hL_btw.2 hmax_le
+      linarith
+    · have hm1 : q1.val % 2 = 0 := by simp [q1]; omega
+      have hm2 : q2.val % 2 = 1 := by simp [q2]; omega
+      have hc0 := halt_odd q0 h0
+      have hc1 := halt_even q1 hm1
+      have hc2 := halt_odd q2 hm2
+      have hmin_ge : 3 * ε_G - 2 * γ_c ≤ min (L (s t (η_chk q0))) (L (s t (η_chk q2))) :=
+        le_min (by linarith) (by linarith)
+      have hL1_ge : 3 * ε_G - 2 * γ_c ≤ L (s t (η_chk q1)) := le_trans hmin_ge hL_btw.1
+      linarith
+  have huniv_sub : (Finset.univ : Finset (Fin (M_chk + 1))) ⊆ Finset.univ.biUnion S := by
+    intro q _
+    rcases hchk_covered q with ⟨t, ht1, ht2⟩
+    exact Finset.mem_biUnion.mpr ⟨t, Finset.mem_univ t, Finset.mem_filter.mpr ⟨Finset.mem_univ q, ht1, ht2⟩⟩
+  calc M_chk + 1 = (Finset.univ : Finset (Fin (M_chk + 1))).card := (Finset.card_fin (M_chk + 1)).symm
+    _ ≤ (Finset.univ.biUnion S).card := Finset.card_le_card huniv_sub
+    _ ≤ ∑ t : Fin T, (S t).card := Finset.card_biUnion_le
+    _ ≤ ∑ _t : Fin T, 2 := Finset.sum_le_sum fun t _ => hS_le_two t
+    _ = 2 * T := by simp; ring
+
+/-- **Softmax-Scaled Neighborhood Corollary in `c`-Space**:
+If each linear predictor segment tracks `c_path(η)` within softmax-scaled neighborhood width `K * η`
+(`|(L_c(η))_i - c_path(η)_i| ≤ K * η` on `[η_step(t+1), η_step(t)]`, with `0 ≤ K` and
+`K * η_step 0 < ε_G / 2`), then `M_chk + 1 ≤ 2 * T`. -/
+theorem ipm_c_space_softmax_scaled_lower_bound {m : ℕ} (M_chk T : ℕ) (hM : 1 ≤ M_chk)
+    (u v : Fin m) (ε_G K : ℝ) (hK : 0 ≤ K)
+    (η_chk : Fin (M_chk + 1) → ℝ)
+    (hchk_strict : ∀ i j : Fin (M_chk + 1), i < j → η_chk j < η_chk i)
+    (η_step : Fin (T + 1) → ℝ)
+    (hstep_anti : ∀ i j : Fin (T + 1), i ≤ j → η_step j ≤ η_step i)
+    (hstart : η_chk ⟨0, by omega⟩ ≤ η_step ⟨0, by omega⟩)
+    (hend : η_step ⟨T, by omega⟩ ≤ η_chk ⟨M_chk, by omega⟩)
+    (hscale : K * η_step ⟨0, by omega⟩ < ε_G / 2)
+    (c_path : ℝ → Fin m → ℝ)
+    (halt_even : ∀ q : Fin (M_chk + 1), q.val % 2 = 0 →
+      c_path (η_chk q) u - c_path (η_chk q) v ≤ ε_G)
+    (halt_odd : ∀ q : Fin (M_chk + 1), q.val % 2 = 1 →
+      3 * ε_G ≤ c_path (η_chk q) u - c_path (η_chk q) v)
+    (c_step : Fin (T + 1) → Fin m → ℝ) (s : Fin T → ℝ → ℝ)
+    (hs_anti : ∀ (t : Fin T) (η₁ η₂ : ℝ),
+      η_step t.succ ≤ η₁ → η₁ ≤ η₂ → η₂ ≤ η_step t.castSucc → s t η₂ ≤ s t η₁)
+    (htrack_scaled : ∀ (t : Fin T) (η : ℝ),
+      η_step t.succ ≤ η → η ≤ η_step t.castSucc →
+        ∀ i : Fin m, |(1 - s t η) * c_step t.castSucc i + s t η * c_step t.succ i - c_path η i| ≤ K * η) :
+    M_chk + 1 ≤ 2 * T := by
+  refine ipm_c_space_lower_bound M_chk T hM u v ε_G (K * η_step ⟨0, by omega⟩) hscale
+    η_chk hchk_strict η_step hstep_anti hstart hend c_path halt_even halt_odd c_step s hs_anti ?_
+  intro t η hlo hhi i
+  have hη_le0 : η ≤ η_step ⟨0, by omega⟩ :=
+    le_trans hhi (hstep_anti ⟨0, by omega⟩ t.castSucc (Fin.zero_le _))
+  exact le_trans (htrack_scaled t η hlo hhi i) (mul_le_mul_of_nonneg_left hη_le0 hK)
+
 end BayesianSecurityGames
 
 #print axioms BayesianSecurityGames.lambda_monotonicity
@@ -2173,9 +2430,12 @@ end BayesianSecurityGames
 #print axioms BayesianSecurityGames.expGame_all_BNE_flip
 #print axioms BayesianSecurityGames.expGame_budget_lt_m_sub_one
 #print axioms BayesianSecurityGames.expGame_single_perturbed_slope
+#print axioms BayesianSecurityGames.dPot_stage1_mod4
 #print axioms BayesianSecurityGames.mMatrix_L1_accretive
 #print axioms BayesianSecurityGames.mMatrix_injective
 #print axioms BayesianSecurityGames.gain2Chain_pStar_witness
 #print axioms BayesianSecurityGames.logBarrier_convex_subgradient
 #print axioms BayesianSecurityGames.central_path_TV_from_alternation
 #print axioms BayesianSecurityGames.ipm_piecewise_linear_lower_bound
+#print axioms BayesianSecurityGames.ipm_c_space_lower_bound
+#print axioms BayesianSecurityGames.ipm_c_space_softmax_scaled_lower_bound

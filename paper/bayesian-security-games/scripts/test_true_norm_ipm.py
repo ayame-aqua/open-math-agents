@@ -148,10 +148,7 @@ if __name__ == '__main__':
             osts.append(ost); nits.append(nit); kaps.append(kap)
         print(f"  m={m:2d}, k={k:2d}: MAX BNE err = {max(errs):.2e} | outer={int(np.median(osts)):3d}/{max(osts):3d} | Newton={int(np.median(nits)):3d}/{max(nits):3d} | max_kappa={max(kaps):6.2f}")
 
-    # Test on G_d (d=1..9) cleanly!
-    import sys
-    sys.path.append(r'C:\Users\tlw\.gemini\antigravity\brain\3083f3ce-be53-4ba8-8783-534483e7ecba\scratch')
-    # Inline build_exp_game_clean so no top-level imports run!
+    # Test on G_d (d=1..9) cleanly (self-contained, no external imports):
     def build_exp_game_clean(d):
         edges = [(0, 1, 1, 1)]
         for kk in range(1, d + 1):

@@ -1,10 +1,26 @@
 import numpy as np
 from collections import deque
-import sys
-sys.path.append(r'C:\Users\tlw\.gemini\antigravity\brain\3083f3ce-be53-4ba8-8783-534483e7ecba\scratch')
 
-# Import build_doubling_flow_network
-from test_exponential_counter import build_doubling_flow_network
+
+def build_doubling_flow_network(d):
+    """
+    Build the recursive Carstensen-Zadeh doubling min-cost flow network N_d:
+      - 2d + 2 vertices {0, ..., 2d + 1}, source S = 2d, sink T = 2d + 1
+      - total capacity F = 2^d, 4d + 1 directed edges
+    """
+    edges = [(0, 1, 1, 1)]
+    for k in range(1, d + 1):
+        sp, tp = 2 * (k - 1), 2 * (k - 1) + 1
+        sc, tc = 2 * k, 2 * k + 1
+        C = 1 << (k - 1)
+        M = 1 << k
+        edges.extend([
+            (sc, sp, C, 0),
+            (tp, tc, C, 0),
+            (sc, tp, C, M),
+            (sp, tc, C, M),
+        ])
+    return 2 * d + 2, edges, 2 * d, 2 * d + 1, 1 << d
 
 def build_exponential_security_game(d, eps=None):
     """
@@ -117,11 +133,7 @@ def run_homotopy_on_exp_game(d):
     # Wait: if we make w_T slightly HIGHER (w_T = (1+1e-9)/q_T) and w_S slightly LOWER, or simply
     # let ALL disconnected components rise together until edges merge them into ONE spanning tree!
     # Even simpler: check what happens when we run our standard solve_homotopy_v2!
-    r = m - 1  # budget = m - 1, so average c_t reaches (m-1)/m -> tau reaches (m-1)/m!
-    # Add tiny unique tie-break to w so targets saturate one by one? Wait: if we don't change w,
-    # let's trace with our exact homotopy!
-    from adversary_homotopy import solve_bayes_nash_homotopy_v2, check_bne
-    # Wait: adversary_homotopy has top-level code! Let's run a clean self-contained homotopy loop here!
+    r = m - 1  # target budget r = m - 1 (with 0.001 tie-break on zero-cost edges at c = 0)
     lam = 1.0
     status = np.full(m, 2, dtype=int) # all start fractional at lam=1.0!
     pivots = 0; cycle_pivots = 0; merges = 0

@@ -14,8 +14,8 @@ jobs:
         with:
           auto-config: true
           use-github-cache: true
-      - name: Check zero sorry
-        run: '! grep -n "sorry" BayesianSecurityGames.lean'
+      - name: Check zero sorry tokens
+        run: python -c "import pathlib, re, sys; s = re.sub(r'/-.*?-/', '', pathlib.Path('BayesianSecurityGames.lean').read_text(encoding='utf-8'), flags=re.S); s = re.sub(r'--.*', '', s); sys.exit(1 if re.search(r'\bsorry\b|\badmit\b|\baxiom\b', s) else 0)"
 
   python-exact:
     runs-on: ubuntu-latest
@@ -24,5 +24,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run exact Fraction verifier for G_d
-        run: python scripts/verify_exact_rational_Gd.py
+      - name: Install numpy
+        run: pip install numpy
+      - name: Run exact Fraction & homotopy/central-path verifiers
+        run: |
+          python scripts/verify_exact_rational_Gd.py
+          python scripts/verify_exp_security_game.py
+          python scripts/certify_Hd_theorem6.py
