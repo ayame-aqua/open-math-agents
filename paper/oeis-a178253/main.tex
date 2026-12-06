@@ -451,7 +451,7 @@ $c - 4b$ & $b \ge 10,\; -8 \le c - 4b \le 0$ & $9$ & $42$ & $5$ & $16$ \\
 Case-heavy combinatorial proofs over dozens of boundary rays and hundreds of finite cases are tedious and error-prone to check by hand.
 To rule out arithmetic or case-coverage omissions, we formally verified all main results in Lean~4 (toolchain \texttt{v4.33.1}) using \texttt{Mathlib}~\cite{Mathlib2020}, with the strict options \texttt{autoImplicit = false} and \texttt{relaxedAutoImplicit = false}, and audited every theorem to ensure zero \texttt{sorry}s and reliance solely on the standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
 
-Our formalization consists of two completely self-contained \texttt{Mathlib}-only Lean~4 modules, publicly archived at \url{https://github.com/ayame-aqua/oeis-a178253-lean}:
+Our formalization consists of two completely self-contained \texttt{Mathlib}-only Lean~4 modules, publicly available at \url{https://github.com/ayame-aqua/oeis-a178253-lean} and permanently archived on Zenodo (\url{https://doi.org/10.5281/zenodo.24886345}):
 \begin{enumerate}
   \item \texttt{OeisA178253/LacunaryOdious.lean} ($804$ lines, compiles in $10.8\text{ s}$): proves Lemma~\ref{lem:sep}, Theorem~\ref{thm:k2mod4}, the $S_4$-involution parity theorem, minimality of $m = 24$, and Theorem~\ref{thm:w4-lacunary}.
   \item \texttt{OeisA178253/Weight4Odious.lean} ($1049$ lines, compiles in $\approx 18\text{ s}$): proves Theorem~\ref{thm:w4-uncond} unconditionally for $100\%$ of odd weight-$4$ bases with $y \not\equiv 1 \pmod{8}$ (including $y = 15$) and their $2^r$-multiples.
@@ -530,7 +530,7 @@ The author also thanks Google Gemini for assistance with computational explorati
 
 \noindent\textbf{Competing Interests.} The author has no relevant financial or non-financial interests to disclose.
 
-\noindent\textbf{Code Availability.} All Lean~4 formalization files and verification workflows supporting this paper are publicly available under the MIT License at \url{https://github.com/ayame-aqua/oeis-a178253-lean}.
+\noindent\textbf{Code Availability.} All Lean~4 formalization files and verification workflows supporting this paper are publicly available under the MIT License at \url{https://github.com/ayame-aqua/oeis-a178253-lean} and permanently archived on Zenodo at \url{https://doi.org/10.5281/zenodo.24886345}.
 
 \noindent\textbf{Declaration on the Use of AI.} During the preparation of this work, the author used Google Gemini to assist with computational exploration, designing and debugging the Lean~4 formalization, and drafting and editing the manuscript.
 All formal theorems and numerical certificates were independently verified by the Lean~4 kernel (\texttt{v4.33.1} with \texttt{Mathlib}, with zero \texttt{sorry}s and standard axioms only).
