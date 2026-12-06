@@ -53,7 +53,7 @@ Let $s_2(n)$ denote the binary sum-of-digits (Hamming weight) of a nonnegative i
 An integer $n$ is \emph{evil} (\seqnum{A001969}) if $s_2(n)$ is even, and \emph{odious} (\seqnum{A000069}) if $s_2(n)$ is odd.
 For a positive evil integer $x$, let $a(x)$ denote the least integer $m \ge 1$ such that $x^m$ is odious; sequence \seqnum{A178253} lists the values $a(x)$ as $x$ ranges over the positive evil numbers, and it has been conjectured that $a(x)$ exists for every positive evil integer $x$.
 
-We establish two complementary sets of results toward this conjecture, accompanied by complete formal proofs in Lean~4.
+We prove two sets of results toward this conjecture and formalize them in Lean~4.
 First, by analyzing the $S_k$-orbit structure of multinomial expansions via Lucas's theorem, we determine the exact parity of the generic binary weight $G(k,m)$ of sufficiently lacunary weight-$k$ powers.
 This yields a $2$-adic divisibility obstruction $2^{v_2(k)} \mid a(x)$ (giving an explicit proof that $\limsup a(x) = \infty$), a periodicity law showing that $13/16$ of all even weights satisfy $a(x) \le 28$ with asymptotic density~$1$ (in particular, $a(x) = 2$ with density~$1$ for every $k \equiv 2 \pmod{4}$), and the exact threshold $a(y) = 24$ with asymptotic density~$1$ among all weight-$4$ integers.
 Second, we introduce a verified polynomial-in-$2^t$ reflection engine and a unimodular polytope-chamber decomposition in Lean~4 to prove unconditionally that every weight-$4$ evil number $x = 2^r y$ with odd part $y \not\equiv 1 \pmod{8}$ (covering $75\%$ of all odd weight-$4$ bases) possesses an odious power, with sharp uniform bounds $a(y) \le 4$ for $y \equiv 7 \pmod{8}$, $a(y) \le 17$ for $y \equiv 3 \pmod{8}$, and $a(y) \le 13$ for $y \equiv 5 \pmod{8}$.
@@ -88,11 +88,11 @@ For every positive evil integer $x$, there exists an integer $m \ge 1$ such that
 For binary weight $s_2(x) = 2$, the conjecture is elementary: writing $x = 2^r(1 + 2^a)$ with $a \ge 1$, we have $(1 + 2^1)^4 = 81$ with $s_2(81) = 3$, while for $a \ge 2$ the square $(1 + 2^a)^2 = 1 + 2^{a+1} + 2^{2a}$ has distinct powers of $2$ and hence $s_2((1+2^a)^2) = 3$.
 Likewise, shifted Mersenne numbers $x = 2^r(2^k - 1)$ with $k \ge 2$ even can be handled directly via explicit low powers.
 However, already at binary weight $s_2(x) = 4$, the square of a generic odd weight-$4$ integer $y = 1 + 2^a + 2^b + 2^c$ has $4 + \binom{4}{2} = 10$ binary terms, which is \emph{even}; indeed, $s_2(y^m)$ remains even for all $1 \le m \le 23$ whenever the bit gaps are sufficiently large.
-This explains why weight-$4$ bases exhibit far richer carry phenomena than weight-$2$ bases.
+This explains why weight-$4$ bases exhibit more intricate carry behavior than weight-$2$ bases.
 
 \subsection*{Main results}
 
-In this paper we attack Conjecture~\ref{conj:a178253} from two directions---general lacunary asymptotics for arbitrary even weight $k$, and complete mechanized classification for weight-$4$ bases---and formally verify our key theorems in Lean~4~\cite{deMouraUllrich2021}.
+In this paper we study Conjecture~\ref{conj:a178253} from two directions, namely general lacunary asymptotics for arbitrary even weight $k$ and an unconditional classification for weight-$4$ bases, and formally verify our main theorems in Lean~4~\cite{deMouraUllrich2021}.
 
 \begin{enumerate}
   \item \textbf{Exact parity of generic multinomial weights and $2$-adic obstruction (Section~\ref{sec:lacunary}).}
@@ -122,8 +122,8 @@ In this paper we attack Conjecture~\ref{conj:a178253} from two directions---gene
   For the difficult $y \equiv 5 \pmod{8}$ family, the generic fourth power $(5 + 2^b + 2^c)^4$ has odd binary weight $47$; we partition the positive cone $\{(b,c) \in \N^2 : 3 \le b < c\}$ into $6$ unimodular open chambers, $70$ one-parameter boundary rays, and $614$ finite tail points.
 
   \item \textbf{Formal verification in Lean~4 (Section~\ref{sec:lean}).}
-  All major theorems---including the separated block-sum lemma, Theorem~\ref{thm:k2mod4}, Theorem~\ref{thm:w4-lacunary}, and the complete $y \equiv 3 \pmod{4}$ and $y \equiv 5 \pmod{8}$ proofs of Theorem~\ref{thm:w4-uncond}---are formally verified in Lean~4 using only the three standard axioms (\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}) and zero \texttt{sorry}s.
-  A key technical ingredient is a lightweight verified reflection engine for polynomials evaluated at $2^t$ coupled with a $16$-bit chunked popcount evaluator, which checks all $70$ infinite rays and $614$ finite certificates in $21$~seconds.
+  All main theorems (including the separated block-sum lemma, Theorem~\ref{thm:k2mod4}, Theorem~\ref{thm:w4-lacunary}, and the complete $y \equiv 3 \pmod{4}$ and $y \equiv 5 \pmod{8}$ proofs of Theorem~\ref{thm:w4-uncond}) are formally verified in Lean~4 using only the three standard axioms (\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}) and zero \texttt{sorry}s.
+  The verification relies on a small reflection engine for polynomials evaluated at $2^t$ together with a $16$-bit chunked popcount evaluator, checking all $70$ infinite rays and $614$ finite certificates in $21$~seconds.
 \end{enumerate}
 
 \section{Preliminaries and Block Additivity}
@@ -220,7 +220,7 @@ By Kummer's / Lucas's theorem~\cite{Lucas1878}, the orbit size $\binom{k}{b_1, \
 Because the elements of $\mathcal{B}(k)$ are distinct powers of $2$, the block sums $b_1, \dots, b_r$ are automatically pairwise distinct, so each choice of pairwise distinct part values $(v_1, \dots, v_r)$ with $\sum_{j=1}^r b_j v_j = m$ corresponds to a unique odd-size $S_k$-orbit.
 \end{proof}
 
-Theorem~\ref{thm:orbit-parity} has two striking structural corollaries.
+Theorem~\ref{thm:orbit-parity} yields two immediate corollaries.
 
 \begin{corollary}[$2$-adic divisibility obstruction and unboundedness of \seqnum{A178253}]
 \label{cor:2adic}
@@ -254,7 +254,7 @@ By Corollary~\ref{cor:periodicity} with $L = 32$, every even weight $k$ in $13$ 
   \item $k \equiv 4, 12, 24, 28 \pmod{32}$ ($4/16$ of even weights): $m^*(k) = 24$;
   \item $k \equiv 20 \pmod{32}$ ($1/16$ of even weights): $m^*(k) = 28$.
 \end{itemize}
-Thus $81.25\%$ of all even binary weights enjoy asymptotic density-$1$ validity of Conjecture~\ref{conj:a178253} with exponent at most $28$.
+Thus $81.25\%$ of all even binary weights satisfy Conjecture~\ref{conj:a178253} with asymptotic density~$1$ and exponent at most $28$.
 
 \begin{table}[ht]
 \centering
@@ -283,7 +283,7 @@ We now record the two cases we have completely formalized in Lean~4.
 \begin{theorem}[Lacunary weights $k \equiv 2 \pmod{4}$]
 \label{thm:k2mod4}
 Let $A \subset \N$ be a finite set with $|A| \equiv 2 \pmod{4}$.
-If all $|A|$ diagonal exponents $2a$ ($a \in A$) and $\binom{|A|}{2}$ off-diagonal exponents $a + b + 1$ ($a, b \in A$, $a < b$) are pairwise distinct---in particular, whenever $2a + 1 < b$ for all $a < b$ in $A$---then
+If all $|A|$ diagonal exponents $2a$ ($a \in A$) and $\binom{|A|}{2}$ off-diagonal exponents $a + b + 1$ ($a, b \in A$, $a < b$) are pairwise distinct (in particular, whenever $2a + 1 < b$ for all $a < b$ in $A$), then
 \[
   s_2\!\left(\left(\sum_{a \in A} 2^a\right)^2\right) = |A| + \binom{|A|}{2} = \frac{|A|(|A|+1)}{2} \equiv 1 \pmod{2}.
 \]
@@ -299,7 +299,7 @@ By hypothesis, all $|A| + \binom{|A|}{2}$ exponents are distinct, so Lemma~\ref{
 Writing $|A| = 4q + 2$, we have $(4q+2) + (2q+1)(4q+1) = 8q^2 + 10q + 3 \equiv 1 \pmod{2}$.
 \end{proof}
 
-For $k = 4$, Theorem~\ref{thm:orbit-parity} admits an especially direct proof via an explicit involution $\tau$ on weak $4$-compositions $(i,j,k,l)$ of $m$:
+For $k = 4$, Theorem~\ref{thm:orbit-parity} has a direct proof via an explicit involution $\tau$ on weak $4$-compositions $(i,j,k,l)$ of $m$:
 \[
   \tau(i,j,k,l) :=
   \begin{cases}
@@ -399,7 +399,7 @@ whose $15$ coefficients $c_{j,k} = \frac{4!}{(4-j-k)!\,j!\,k!} 5^{4-j-k}$ have b
 \]
 
 Ordering the $15$ linear forms $j b + k c$ partitions the positive cone $\{b \ge 10, b < c\}$ according to the five interior critical slopes $c/b \in \{\tfrac{4}{3}, \tfrac{3}{2}, 2, 3, 4\}$ (together with the boundary $c/b = 1$) into six open chambers.
-Remarkably, every one of these six chambers admits a unimodular bijection $(u, v) \in \N^2 \mapsto (b, c)$ (determinant $\pm 1$) under which every consecutive exponent gap is a nonnegative linear combination of $u, v$ plus a constant at least the bit-length of the preceding coefficient; see Table~\ref{tab:chambers}.
+Each of these six chambers admits a unimodular bijection $(u, v) \in \N^2 \mapsto (b, c)$ (determinant $\pm 1$) under which every consecutive exponent gap is a nonnegative linear combination of $u, v$ plus a constant at least the bit-length of the preceding coefficient; see Table~\ref{tab:chambers}.
 Hence by Lemma~\ref{lem:sep}, $s_2(y^4) = 47$ throughout all six open chambers.
 
 \begin{table}[ht]
@@ -448,8 +448,8 @@ $c - 4b$ & $b \ge 10,\; -8 \le c - 4b \le 0$ & $9$ & $42$ & $5$ & $16$ \\
 \section{Formal Verification in Lean~4}
 \label{sec:lean}
 
-Case-heavy combinatorial proofs over hundreds of boundary rays and finite tail cases are notoriously prone to oversight by hand.
-To eliminate any possibility of arithmetic or case-coverage error, we formally verified all main results in Lean~4 (toolchain \texttt{v4.33.1}) using \texttt{Mathlib}~\cite{Mathlib2020}, with the strict options \texttt{autoImplicit = false} and \texttt{relaxedAutoImplicit = false}, and audited every theorem to ensure zero \texttt{sorry}s and reliance solely on the standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
+Case-heavy combinatorial proofs over dozens of boundary rays and hundreds of finite cases are tedious and error-prone to check by hand.
+To rule out arithmetic or case-coverage omissions, we formally verified all main results in Lean~4 (toolchain \texttt{v4.33.1}) using \texttt{Mathlib}~\cite{Mathlib2020}, with the strict options \texttt{autoImplicit = false} and \texttt{relaxedAutoImplicit = false}, and audited every theorem to ensure zero \texttt{sorry}s and reliance solely on the standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
 
 Our formalization consists of two completely self-contained \texttt{Mathlib}-only Lean~4 modules, publicly archived at \url{https://github.com/ayame-aqua/oeis-a178253-lean}:
 \begin{enumerate}
@@ -478,9 +478,9 @@ Theorem~\ref{thm:w4-uncond} ($x = 2^r y$) & \texttt{Weight4Odious.weight\_four\_
 \end{tabular}
 \end{table}
 
-A notable engineering feature of the Lean~4 proof is our \emph{verified polynomial-in-$2^t$ reflection engine}.
+To keep kernel evaluation fast, the Lean~4 proof uses a \emph{verified polynomial-in-$2^t$ reflection engine}.
 Evaluating \texttt{Nat.digits 2} directly inside the Lean kernel on $700$-bit integers such as $(5 + 2^7 + 2^{53})^{13}$ exceeds the default kernel recursion depth.
-We overcome this with two tiny, provably sound computational checkers:
+We avoid this with two small, provably sound computational checkers:
 \begin{itemize}
   \item \textbf{Chunked $16$-bit popcount (\texttt{popChunks}):} recursively divides by $2^{16} = 65536$, computing each $16$-bit limb via four $4$-bit nibbles (\texttt{pop4}, \texttt{pop16}). This cuts recursion depth by a factor of $16$ (depth $\le 45$ for $700$-bit numbers) and verifies all $614$ finite tail entries in seconds.
   \item \textbf{Polynomial ray checker (\texttt{polyPow}, \texttt{popPolyAux}, \texttt{checkRayFull}):} represents each boundary ray as a dense coefficient list $P \in \N[X]$, computes $Q = P^m$ symbolically, and scans $Q$ structurally to verify both the separation inequalities $c_i < 2^{\min(200, \Delta_i t_0)}$ across zero-gaps and the oddness of $\sum s_2(c_i)$. A single general soundness theorem (\texttt{odd\_of\_checkRayFull}) then certifies all $70$ infinite rays and their finite tails in one line each via \texttt{by decide}.
@@ -505,9 +505,9 @@ Count & $1006$ & $556$ & $350$ & $186$ & $85$ & $53$ & $23$ & $20$ & $9$ & $5$ &
 \end{tabular}
 \end{table}
 
-It is worth observing that on this small-$c$ range ($c \le 25$), collisions are frequent enough that $a(y)$ stays well below the asymptotic generic value $24$; by contrast, Theorem~\ref{thm:w4-lacunary} shows that as $c \to \infty$, the distribution concentrates entirely at $a(y) = 24$.
+On this small-$c$ range ($c \le 25$), collisions are frequent enough that $a(y)$ stays well below the asymptotic generic value $24$; by contrast, Theorem~\ref{thm:w4-lacunary} shows that as $c \to \infty$, the distribution concentrates at $a(y) = 24$.
 
-We conclude with two natural open questions raised by our work:
+We conclude with two open questions:
 \begin{enumerate}
   \item \textbf{Existence of $m^*(2^r)$ for all powers of two.}
   By Theorem~\ref{thm:orbit-parity}, for $k = 2^r$ we have $G(2^r, 2^r t) \equiv s_2\!\left(\frac{(2^r t)!}{(t!)^{2^r}}\right) \pmod{2}$.
@@ -522,7 +522,7 @@ We conclude with two natural open questions raised by our work:
 
 \section*{Acknowledgments}
 The author thanks the contributors to the Open Math Agents (\texttt{lefttosolve.com}) formalization effort, where the problem statement \seqnum{A178253} and the preliminary weight-$2$ and shifted-Mersenne reductions were originally formalized.
-The author also gratefully acknowledges Google Gemini for its valuable assistance in computational exploration, proof engineering, and Lean~4 formalization during this project.
+The author also thanks Google Gemini for assistance with computational exploration, proof engineering, and Lean~4 formalization during this project.
 
 \section*{Declaration on the Use of AI}
 During the preparation of this work, the author used Google Gemini to assist with computational exploration, designing and debugging the Lean~4 formalization, and drafting and editing the manuscript.
