@@ -1986,94 +1986,182 @@ theorem central_path_TV_from_alternation (N : ℕ) (f : Fin (N + 1) → ℝ) (δ
   calc (1 - 2 * δ) * (N : ℝ) = ∑ _j : Fin N, (1 - 2 * δ) := by simp; ring
     _ ≤ ∑ j : Fin N, |f j.succ - f j.castSucc| := Finset.sum_le_sum fun j _ => hstep j
 
-/-- **Corollary 7.5 (Iteration Lower Bound for Neighborhood-Tracking Central-Path IPMs)**:
-Suppose an iterative algorithm produces `T + 1` iterates `z : Fin (T + 1) → ℝ` with per-step
-variation `|z(t+1) - z(t)| ≤ Δ` that pass within `1/4` of `N + 1` alternating `0/1` central-path
-checkpoints at nondecreasing step indices `τ 0 ≤ τ 1 ≤ ... ≤ τ N`. Then
-  `(N : ℝ) / 2 ≤ (T : ℝ) * Δ`.
-In particular, for `N = 2^d` and `Δ = O(1)`, the algorithm requires `T ≥ Ω(2^d) = 2^{Ω(m)}` steps! -/
-theorem ipm_iteration_lower_bound (N T : ℕ) (z : Fin (T + 1) → ℝ)
-    (τ : Fin (N + 1) → Fin (T + 1)) (hmono : Monotone τ)
-    (Δ : ℝ) (hstep : ∀ t : Fin T, |z t.succ - z t.castSucc| ≤ Δ)
-    (halt : ∀ j : Fin (N + 1), |z (τ j) - (if j.val % 2 = 0 then (0 : ℝ) else 1)| ≤ 1 / 4) :
-    (N : ℝ) / 2 ≤ (T : ℝ) * Δ := by
-  by_cases hN0 : N = 0
-  · subst hN0
-    by_cases hT0 : T = 0
-    · subst hT0; norm_num
-    · have hΔ_nn : 0 ≤ Δ := le_trans (abs_nonneg _) (hstep ⟨0, by omega⟩)
-      have hT_nn : (0 : ℝ) ≤ (T : ℝ) := Nat.cast_nonneg T
-      nlinarith
-  have hT_pos : 0 < T := by
+/-- **Corollary 7.5 (Non-Skipping Iteration Lower Bound for Piecewise-Linear Central-Path IPMs)**:
+Suppose a central-path-following IPM generates monotone barrier values `η_step 0 ≥ ... ≥ η_step T`
+spanning `N + 1` strictly decreasing central-path checkpoints `η_chk 0 > ... > η_chk N`
+(`N ≥ 1`, `η_step T ≤ η_chk N`, `η_chk 0 ≤ η_step 0`) at which the central-path coordinate `X`
+alternates within `δ` of `0` (even) and `1` (odd).
+WITHOUT assuming that the algorithm lands on any checkpoint `η_chk j`, suppose only that on each
+step `t : Fin T`, the linear predictor segment `(1 - u) * z(t) + u * z(t+1)` approximates the
+continuous central-path arc `X([η_step(t+1), η_step(t)])` within error `γ` (where `δ + γ < 1/2`)
+under any antitone reparameterization `s t : ℝ → ℝ`.
+Then NO step interval `[η_step(t+1), η_step(t)]` can contain 3 checkpoints (a linear segment cannot
+approximate a full `0 → 1 → 0` or `1 → 0 → 1` oscillation within `< 1/2 - δ`), hence
+  `N + 1 ≤ 2 * T`.
+In particular, for `N = 2^d` (`δ = 0.01`, `γ < 0.49`), every such IPM requires `T ≥ 2^(d-1) + 1`! -/
+theorem ipm_piecewise_linear_lower_bound (N T : ℕ) (hN : 1 ≤ N)
+    (η_chk : Fin (N + 1) → ℝ)
+    (hchk_strict : ∀ i j : Fin (N + 1), i < j → η_chk j < η_chk i)
+    (η_step : Fin (T + 1) → ℝ)
+    (hstep_anti : ∀ i j : Fin (T + 1), i ≤ j → η_step j ≤ η_step i)
+    (hstart : η_chk ⟨0, by omega⟩ ≤ η_step ⟨0, by omega⟩)
+    (hend : η_step ⟨T, by omega⟩ ≤ η_chk ⟨N, by omega⟩)
+    (X : ℝ → ℝ) (δ γ : ℝ) (hgap : δ + γ < 1 / 2)
+    (halt : ∀ j : Fin (N + 1),
+      |X (η_chk j) - (if j.val % 2 = 0 then (0 : ℝ) else 1)| ≤ δ)
+    (z : Fin (T + 1) → ℝ) (s : Fin T → ℝ → ℝ)
+    (hs_anti : ∀ (t : Fin T) (η₁ η₂ : ℝ),
+      η_step t.succ ≤ η₁ → η₁ ≤ η₂ → η₂ ≤ η_step t.castSucc → s t η₂ ≤ s t η₁)
+    (htrack : ∀ (t : Fin T) (η : ℝ),
+      η_step t.succ ≤ η → η ≤ η_step t.castSucc →
+        |(1 - s t η) * z t.castSucc + s t η * z t.succ - X η| ≤ γ) :
+    N + 1 ≤ 2 * T := by
+  classical
+  -- Step 1: Every checkpoint η_chk j lies in [η_step t.succ, η_step t.castSucc] for some t : Fin T
+  have hcover : ∀ (M : ℕ) (g : Fin (M + 1) → ℝ) (y : ℝ),
+      g ⟨M, by omega⟩ ≤ y → y ≤ g ⟨0, by omega⟩ →
+      (M = 0 ∧ y = g ⟨0, by omega⟩) ∨
+      ∃ t : Fin M, g t.succ ≤ y ∧ y ≤ g t.castSucc := by
+    intro M
+    induction M with
+    | zero =>
+      intro g y hlo hhi
+      exact Or.inl ⟨rfl, le_antisymm hhi hlo⟩
+    | succ k ih =>
+      intro g y hlo hhi
+      by_cases hmid : g ⟨k, by omega⟩ ≤ y
+      · rcases ih (fun i => g i.castSucc) y hmid hhi with ⟨hk0, _⟩ | ⟨t, ht1, ht2⟩
+        · subst hk0
+          exact Or.inr ⟨⟨0, by omega⟩, hlo, hhi⟩
+        · exact Or.inr ⟨t.castSucc, ht1, ht2⟩
+      · push Not at hmid
+        exact Or.inr ⟨Fin.last k, hlo, le_of_lt hmid⟩
+  have hT_pos : 1 ≤ T := by
     by_contra hT0; push Not at hT0
     have hTeq : T = 0 := by omega
     subst hTeq
-    have htau_eq : ∀ j : Fin (N + 1), τ j = ⟨0, by omega⟩ := fun j => Fin.ext (by omega)
-    have h0 := halt ⟨0, by omega⟩; have h1 := halt ⟨1, by omega⟩
-    rw [htau_eq] at h0 h1
-    simp only [Nat.zero_mod, ↓reduceIte, sub_zero, show (1 : ℕ) % 2 ≠ 0 by omega] at h0 h1
-    rw [abs_le] at h0 h1; linarith
-  have hΔ_nn : 0 ≤ Δ := le_trans (abs_nonneg _) (hstep ⟨0, hT_pos⟩)
-  -- Helper: triangle inequality |z(b) - z(a)| ≤ (b - a) * Δ for a ≤ b
-  have htri : ∀ a b : Fin (T + 1), a.val ≤ b.val →
-      |z b - z a| ≤ ((b.val - a.val : ℕ) : ℝ) * Δ := by
-    intro a b hab
-    obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_le hab
-    have hsub : b.val - a.val = k := by omega
-    rw [hsub]
-    induction k generalizing b with
-    | zero =>
-      have : b = a := Fin.ext (by omega)
-      subst this; simp
-    | succ k ih =>
-      let b' : Fin (T + 1) := ⟨a.val + k, by omega⟩
-      have hb' : |z b' - z a| ≤ (k : ℝ) * Δ := ih b' (by simp [b']) rfl (by simp [b'])
-      let t_idx : Fin T := ⟨a.val + k, by omega⟩
-      have hlast : |z b - z b'| ≤ Δ := by
-        have h1 : t_idx.succ = b := Fin.ext (by simp [t_idx]; omega)
-        have h2 : t_idx.castSucc = b' := Fin.ext (by simp [t_idx, b'])
-        rw [← h1, ← h2]; exact hstep t_idx
-      have htri2 : |z b - z a| ≤ |z b - z b'| + |z b' - z a| := by
-        have : z b - z a = (z b - z b') + (z b' - z a) := by ring
-        rw [this]; exact abs_add_le _ _
-      push_cast
+    have hlt : η_chk ⟨N, by omega⟩ < η_chk ⟨0, by omega⟩ :=
+      hchk_strict ⟨0, by omega⟩ ⟨N, by omega⟩ (Fin.lt_def.mpr (by dsimp; omega))
+    linarith
+  have hchk_covered : ∀ j : Fin (N + 1),
+      ∃ t : Fin T, η_step t.succ ≤ η_chk j ∧ η_chk j ≤ η_step t.castSucc := by
+    intro j
+    have hlo : η_step ⟨T, by omega⟩ ≤ η_chk j := by
+      by_cases hjN : j.val = N
+      · have : j = ⟨N, by omega⟩ := Fin.ext hjN
+        rw [this]; exact hend
+      · have hlt : j < ⟨N, by omega⟩ := Fin.lt_def.mpr (by dsimp; omega)
+        exact le_trans hend (le_of_lt (hchk_strict j ⟨N, by omega⟩ hlt))
+    have hhi : η_chk j ≤ η_step ⟨0, by omega⟩ := by
+      by_cases hj0 : j.val = 0
+      · have : j = ⟨0, by omega⟩ := Fin.ext hj0
+        rw [this]; exact hstart
+      · have hlt : ⟨0, by omega⟩ < j := Fin.lt_def.mpr (by dsimp; omega)
+        exact le_trans (le_of_lt (hchk_strict ⟨0, by omega⟩ j hlt)) hstart
+    rcases hcover T η_step (η_chk j) hlo hhi with ⟨hT0, _⟩ | h
+    · omega
+    · exact h
+  -- Step 2: Helper — an affine function of u is monotone, so L u1 lies between L u0 and L u2
+  have haff_between : ∀ (a b u0 u1 u2 : ℝ), u0 ≤ u1 → u1 ≤ u2 →
+      min ((1 - u0) * a + u0 * b) ((1 - u2) * a + u2 * b) ≤ (1 - u1) * a + u1 * b ∧
+      (1 - u1) * a + u1 * b ≤ max ((1 - u0) * a + u0 * b) ((1 - u2) * a + u2 * b) := by
+    intro a b u0 u1 u2 h01 h12
+    rcases le_total a b with hab | hba
+    · have h1 : (1 - u0) * a + u0 * b ≤ (1 - u1) * a + u1 * b := by nlinarith
+      have h2 : (1 - u1) * a + u1 * b ≤ (1 - u2) * a + u2 * b := by nlinarith
+      exact ⟨le_trans (min_le_left _ _) h1, le_trans h2 (le_max_right _ _)⟩
+    · have h1 : (1 - u1) * a + u1 * b ≤ (1 - u0) * a + u0 * b := by nlinarith
+      have h2 : (1 - u2) * a + u2 * b ≤ (1 - u1) * a + u1 * b := by nlinarith
+      exact ⟨le_trans (min_le_right _ _) h2, le_trans h1 (le_max_left _ _)⟩
+  -- Step 3: Each step interval S t contains at most 2 checkpoints!
+  let S : Fin T → Finset (Fin (N + 1)) := fun t =>
+    Finset.univ.filter fun j : Fin (N + 1) =>
+      η_step t.succ ≤ η_chk j ∧ η_chk j ≤ η_step t.castSucc
+  have hS_le_two : ∀ t : Fin T, (S t).card ≤ 2 := by
+    intro t
+    by_contra hgt; push Not at hgt
+    have hne : (S t).Nonempty := Finset.card_pos.mp (by omega)
+    let jmin : Fin (N + 1) := (S t).min' hne
+    let jmax : Fin (N + 1) := (S t).max' hne
+    have hjmin_mem : jmin ∈ S t := Finset.min'_mem (S t) hne
+    have hjmax_mem : jmax ∈ S t := Finset.max'_mem (S t) hne
+    -- Since card ≥ 3 and S t ⊆ Icc jmin jmax, jmin.val + 2 ≤ jmax.val
+    have hsub : S t ⊆ Finset.Icc jmin jmax := fun j hj =>
+      Finset.mem_Icc.mpr ⟨Finset.min'_le (S t) j hj, Finset.le_max' (S t) j hj⟩
+    have hcard_icc : (Finset.Icc jmin jmax).card ≤ jmax.val + 1 - jmin.val := by
+      have hle_map : (Finset.Icc jmin jmax).card =
+          ((Finset.Icc jmin jmax).image Fin.val).card :=
+        (Finset.card_image_of_injective _ Fin.val_injective).symm
+      rw [hle_map]
+      have hsub_nat : (Finset.Icc jmin jmax).image Fin.val ⊆ Finset.Icc jmin.val jmax.val := by
+        intro n hn
+        rcases Finset.mem_image.mp hn with ⟨j, hj, rfl⟩
+        rcases Finset.mem_Icc.mp hj with ⟨h1, h2⟩
+        exact Finset.mem_Icc.mpr ⟨h1, h2⟩
+      calc ((Finset.Icc jmin jmax).image Fin.val).card
+          ≤ (Finset.Icc jmin.val jmax.val).card := Finset.card_le_card hsub_nat
+        _ = jmax.val + 1 - jmin.val := Nat.card_Icc _ _
+    have hcard_le := Finset.card_le_card hsub
+    have hspan : jmin.val + 2 ≤ jmax.val := by omega
+    let j0 : Fin (N + 1) := jmin
+    let j1 : Fin (N + 1) := ⟨jmin.val + 1, by omega⟩
+    let j2 : Fin (N + 1) := ⟨jmin.val + 2, by omega⟩
+    have h01_lt : j0 < j1 := Fin.lt_def.mpr (by simp [j0, j1])
+    have h12_lt : j1 < j2 := Fin.lt_def.mpr (by simp [j1, j2])
+    have h2max_le : j2 ≤ jmax := Fin.le_iff_val_le_val.mpr (by simp [j2]; omega)
+    have hη_min_hi : η_chk j0 ≤ η_step t.castSucc := (Finset.mem_filter.mp hjmin_mem).2.2
+    have hη_max_lo : η_step t.succ ≤ η_chk jmax := (Finset.mem_filter.mp hjmax_mem).2.1
+    have hη2_ge : η_chk jmax ≤ η_chk j2 := by
+      rcases eq_or_lt_of_le h2max_le with heq | hlt
+      · rw [heq]
+      · exact le_of_lt (hchk_strict j2 jmax hlt)
+    have hη1_gt : η_chk j2 < η_chk j1 := hchk_strict j1 j2 h12_lt
+    have hη0_gt : η_chk j1 < η_chk j0 := hchk_strict j0 j1 h01_lt
+    -- All three lie in [η_step t.succ, η_step t.castSucc]
+    have hs01 : s t (η_chk j0) ≤ s t (η_chk j1) :=
+      hs_anti t (η_chk j1) (η_chk j0) (by linarith) (le_of_lt hη0_gt) hη_min_hi
+    have hs12 : s t (η_chk j1) ≤ s t (η_chk j2) :=
+      hs_anti t (η_chk j2) (η_chk j1) (by linarith) (le_of_lt hη1_gt) (by linarith)
+    let L : ℝ → ℝ := fun u => (1 - u) * z t.castSucc + u * z t.succ
+    have hL_btw := haff_between (z t.castSucc) (z t.succ)
+      (s t (η_chk j0)) (s t (η_chk j1)) (s t (η_chk j2)) hs01 hs12
+    have htr0 := htrack t (η_chk j0) (by linarith) hη_min_hi
+    have htr1 := htrack t (η_chk j1) (by linarith) (by linarith)
+    have htr2 := htrack t (η_chk j2) (by linarith) (by linarith)
+    have ha0 := halt j0; have ha1 := halt j1; have ha2 := halt j2
+    rw [abs_le] at htr0 htr1 htr2 ha0 ha1 ha2
+    have hmod : j0.val % 2 = 0 ∨ j0.val % 2 = 1 := Nat.mod_two_eq_zero_or_one j0.val
+    rcases hmod with h0 | h1m
+    · have hm1 : j1.val % 2 = 1 := by simp [j1]; omega
+      have hm2 : j2.val % 2 = 0 := by simp [j2]; omega
+      simp only [h0, ↓reduceIte, sub_zero] at ha0
+      simp only [hm1, show (1 : ℕ) ≠ 0 by omega, ↓reduceIte] at ha1
+      simp only [hm2, ↓reduceIte, sub_zero] at ha2
+      have hmax_le : max (L (s t (η_chk j0))) (L (s t (η_chk j2))) ≤ δ + γ :=
+        max_le (by dsimp [L]; linarith) (by dsimp [L]; linarith)
+      have hL1_le : L (s t (η_chk j1)) ≤ δ + γ := le_trans hL_btw.2 hmax_le
+      dsimp [L] at hL1_le
       linarith
-  have hTV := central_path_TV_from_alternation N (fun j => z (τ j)) (1 / 4) halt
-  have hTV_ub : ∑ j : Fin N, |z (τ j.succ) - z (τ j.castSucc)| ≤
-      ∑ j : Fin N, (((τ j.succ).val - (τ j.castSucc).val : ℕ) : ℝ) * Δ := by
-    refine Finset.sum_le_sum fun j _ => htri (τ j.castSucc) (τ j.succ) ?_
-    exact hmono (Fin.le_iff_val_le_val.mpr (by simp))
-  have htelesc_nat : ∀ (M : ℕ) (σ : Fin (M + 1) → Fin (T + 1)), Monotone σ →
-      ∑ j : Fin M, ((σ j.succ).val - (σ j.castSucc).val) =
-        (σ ⟨M, by omega⟩).val - (σ ⟨0, by omega⟩).val := by
-    intro M
-    induction M with
-    | zero => intro σ _; simp
-    | succ n ih =>
-      intro σ hms
-      rw [Fin.sum_univ_castSucc]
-      have hih := ih (fun j => σ j.castSucc) (fun a b hab => hms hab)
-      have hle1 : (σ ⟨0, by omega⟩).val ≤ (σ ⟨n, by omega⟩).val :=
-        hms (Fin.le_iff_val_le_val.mpr (by simp))
-      have hle2 : (σ ⟨n, by omega⟩).val ≤ (σ ⟨n + 1, by omega⟩).val :=
-        hms (Fin.le_iff_val_le_val.mpr (by simp))
-      have heq_sum : ∑ i : Fin n, ((σ i.castSucc.succ).val - (σ i.castSucc.castSucc).val) =
-          (σ ⟨n, by omega⟩).val - (σ ⟨0, by omega⟩).val := hih
-      have hlast_eq : (σ (Fin.last n).succ).val - (σ (Fin.last n).castSucc).val =
-          (σ ⟨n + 1, by omega⟩).val - (σ ⟨n, by omega⟩).val := rfl
-      rw [heq_sum, hlast_eq]
-      omega
-  have hsum_ub : ∑ j : Fin N, (((τ j.succ).val - (τ j.castSucc).val : ℕ) : ℝ) * Δ ≤
-      (T : ℝ) * Δ := by
-    rw [← Finset.sum_mul]
-    have hnat_le : ∑ j : Fin N, ((τ j.succ).val - (τ j.castSucc).val) ≤ T := by
-      rw [htelesc_nat N τ hmono]
-      have hlt : (τ ⟨N, by omega⟩).val ≤ T := Nat.lt_succ_iff.mp (τ ⟨N, by omega⟩).isLt
-      omega
-    have hcast : ∑ j : Fin N, (((τ j.succ).val - (τ j.castSucc).val : ℕ) : ℝ) ≤ (T : ℝ) := by
-      rw [← Nat.cast_sum]; exact_mod_cast hnat_le
-    exact mul_le_mul_of_nonneg_right hcast hΔ_nn
-  linarith
+    · have hm1 : j1.val % 2 = 0 := by simp [j1]; omega
+      have hm2 : j2.val % 2 = 1 := by simp [j2]; omega
+      simp only [h1m, show (1 : ℕ) ≠ 0 by omega, ↓reduceIte] at ha0
+      simp only [hm1, ↓reduceIte, sub_zero] at ha1
+      simp only [hm2, show (1 : ℕ) ≠ 0 by omega, ↓reduceIte] at ha2
+      have hmin_ge : 1 - δ - γ ≤ min (L (s t (η_chk j0))) (L (s t (η_chk j2))) :=
+        le_min (by dsimp [L]; linarith) (by dsimp [L]; linarith)
+      have hL1_ge : 1 - δ - γ ≤ L (s t (η_chk j1)) := le_trans hmin_ge hL_btw.1
+      dsimp [L] at hL1_ge
+      linarith
+  -- Step 4: Pigeonhole over all T step intervals
+  have huniv_sub : (Finset.univ : Finset (Fin (N + 1))) ⊆ Finset.univ.biUnion S := by
+    intro j _
+    rcases hchk_covered j with ⟨t, ht1, ht2⟩
+    exact Finset.mem_biUnion.mpr ⟨t, Finset.mem_univ t, Finset.mem_filter.mpr ⟨Finset.mem_univ j, ht1, ht2⟩⟩
+  calc N + 1 = (Finset.univ : Finset (Fin (N + 1))).card := (Finset.card_fin (N + 1)).symm
+    _ ≤ (Finset.univ.biUnion S).card := Finset.card_le_card huniv_sub
+    _ ≤ ∑ t : Fin T, (S t).card := Finset.card_biUnion_le
+    _ ≤ ∑ _t : Fin T, 2 := Finset.sum_le_sum fun t _ => hS_le_two t
+    _ = 2 * T := by simp; ring
 
 end BayesianSecurityGames
 
@@ -2090,4 +2178,4 @@ end BayesianSecurityGames
 #print axioms BayesianSecurityGames.gain2Chain_pStar_witness
 #print axioms BayesianSecurityGames.logBarrier_convex_subgradient
 #print axioms BayesianSecurityGames.central_path_TV_from_alternation
-#print axioms BayesianSecurityGames.ipm_iteration_lower_bound
+#print axioms BayesianSecurityGames.ipm_piecewise_linear_lower_bound
