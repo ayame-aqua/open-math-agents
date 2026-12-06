@@ -22,13 +22,14 @@ This repository provides the full LaTeX manuscript, compiled PDF, machine-checke
 
 ### Precise Verification Scope
 - **End-to-end machine-verified in Lean 4 (for all `d : ℕ`)**: Global $\lambda$-monotonicity (Theorem 2.2), cycle potential strict decrease (Theorem 3.1), exact rational equilibrium family and budget bounds on $G_d$ (Theorem 4.2), the complete branch-selection-free budget-continuation support-flip lower bound (Theorem 4.3 — formalized over $\mathbb{Q}$ to directly certify the exact rational entries and equilibria of $G_d$, using only ordered-field axioms valid verbatim over $\mathbb{R}$), M-matrix $L_1$-accretivity / nonsingularity / exponential $P_*(\kappa)$ witness (Theorem 6.1(1,2,4)), convex log-barrier subgradient inequality (Lemma 7.3), and the alternation-to-TV and non-skipping piecewise-linear IPM iteration lower bounds (Theorem 7.4 / Corollary 7.5).
-- **Analytically proved in manuscript + numerically certified**: The Implicit Function Theorem smoothness step of Theorem 6.1(1) and the continuous IVT chain-sweep proof of Lemmas 7.1–7.2 (Sections 6–7 of `main.tex`, corroborated numerically in Table 3 via `scripts/certify_Hd_theorem6.py`).
+- **Analytically proved in manuscript + numerically certified**: The Implicit Function Theorem smoothness step of Theorem 6.1(1) and the continuous IVT chain-sweep proof of Lemmas 7.1–7.2 (Sections 6–7 of `main.tex`, corroborated numerically in Table 3 via `scripts/certify_exact_theorem74.py` on the literal Theorem 7.4 instances and `scripts/certify_Hd_theorem6.py` on the compact float64 scaling family).
 
 ### Scripts
 - `scripts/verify_exact_rational_Gd.py`: Exact `fractions.Fraction` verifier for the upgraded $G_d$ ($C_{\mathrm{byp}} = -2^d$, $\varepsilon = \frac{1}{32 m \cdot 2^d D^2}$, $d = 1 \dots 8$, all $2^d + 1$ rational equilibria at $\lambda = 1$).
 - `scripts/verify_exp_security_game.py`: Exact two-phase $\lambda$-homotopy pivot counts on $G_d$ ($d = 1 \dots 8$).
 - `scripts/test_true_norm_ipm.py`: Adaptive M-matrix log-barrier IPM vs. $\lambda$-homotopy head-to-head on $G_d$ ($d = 1 \dots 9$).
-- `scripts/certify_Hd_theorem6.py`: Direct numerical certification of all $2^d + 1$ alternating central-path points on the coupled integer-budget family $H_d^{\mathrm{bud}}$.
+- `scripts/certify_exact_theorem74.py`: 50-digit arbitrary-precision (`mpmath`) certification of all $2^d + 1$ alternating central-path points on the **literal Theorem 7.4 instance** ($M = 2d+14$, $K_{\mathrm{sl}} = 3 m_{\mathrm{non}}$, $m = 16d+60$, $k = 18d+61$, $r = 8d+30$).
+- `scripts/certify_Hd_theorem6.py`: Float64 scaling certification of all $2^d + 1$ alternating central-path points on the compact variant ($M = d+6$, $K_{\mathrm{sl}} = 2d+6$, up to $d = 8$, $257$ points).
 
 ## Verification
 
@@ -45,6 +46,7 @@ lake env lean -DautoImplicit=false -DrelaxedAutoImplicit=false BayesianSecurityG
 ### Python Exact Rational & Central-Path Checks
 ```bash
 python scripts/verify_exact_rational_Gd.py
+python scripts/certify_exact_theorem74.py
 python scripts/certify_Hd_theorem6.py
 ```
 
