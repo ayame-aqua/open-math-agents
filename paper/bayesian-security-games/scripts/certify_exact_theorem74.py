@@ -1,12 +1,13 @@
 """
-EXACT ARBITRARY-PRECISION (mpmath, 50 decimal digits) CERTIFICATION OF THEOREM 7.4
+HIGH-PRECISION (mpmath, 60 decimal digits) NUMERICAL VERIFICATION OF THEOREM 7.4
 ON THE LITERAL INSTANCE H_d^{bud} WITH:
   M = 2d + 14,  m_non = 4d + 15,  K_sl = 3 * m_non,  r = 2 * m_non,
   m = 16d + 60 targets,  k = 18d + 61 attacker types,  eps_G = 2^(-d-6).
 
 Verifies for d = 1, 2, 3 (all 2^d + 1 checkpoints j = 0, ..., 2^d):
   - Strictly decreasing barrier values eta_hi > eta_0 > eta_1 > ... > eta_{2^d} > eta_lo
-  - Full (m = 16d+60, k = 18d+61) central-path residual max(||F^eta||_inf, |sum c - r|) < 1e-30
+  - Full un-truncated (m = 16d+60, k = 18d+61) 60-digit floating-point residual
+    max(||F^eta||_inf, |sum c - r|) < 1e-30 (note: floating-point verification, not interval arithmetic)
   - Base attacker type theta_0 alternates:
       X_{theta_0, 1}(eta_j) < 0.01  (even j)  and  > 0.99  (odd j)
   - Endogenous multiplier |lambda(eta_j) - 1| matches Lemma 7.1.
@@ -127,7 +128,7 @@ def build_exact_theorem74(d):
     }
 
 
-def eval_system(G, ev, x, lam):
+def eval_system(G, ev, x, lam, truncate=True):
     """
     Evaluate EXACT full-game central-path residual F (all m_non non-slack targets +
     exact slack target residual) and budget residual g, plus exact Jacobian in affine
@@ -181,7 +182,10 @@ def eval_system(G, ev, x, lam):
                 b_vec.append(mp.mpf(1))
         umax = max(u)
         du = [u[t] - umax for t in range(n_red)]
-        e_vec = [mp.exp(du[t]) if du[t] > mp.mpf(-5000) else mp.mpf(0) for t in range(n_red)]
+        if truncate:
+            e_vec = [mp.exp(du[t]) if du[t] > mp.mpf(-5000) else mp.mpf(0) for t in range(n_red)]
+        else:
+            e_vec = [mp.exp(du[t]) for t in range(n_red)]
         active = [t for t in range(n_red) if e_vec[t] != 0]
         Z = mp.fsum(mult[t] * e_vec[t] for t in active)
         X_s = [e_vec[t] / Z if e_vec[t] != 0 else mp.mpf(0) for t in range(n_red)]
@@ -209,9 +213,14 @@ def eval_system(G, ev, x, lam):
     du_non = [u_sl[t] - umax for t in range(m_non)]
     du_own = u_own - umax
     du_oth = u_other_sl - umax
-    e_non = [mp.exp(du_non[t]) if du_non[t] > mp.mpf(-200) else mp.mpf(0) for t in range(m_non)]
-    e_own = mp.exp(du_own) if du_own > mp.mpf(-200) else mp.mpf(0)
-    e_oth = mp.exp(du_oth) if du_oth > mp.mpf(-200) else mp.mpf(0)
+    if truncate:
+        e_non = [mp.exp(du_non[t]) if du_non[t] > mp.mpf(-200) else mp.mpf(0) for t in range(m_non)]
+        e_own = mp.exp(du_own) if du_own > mp.mpf(-200) else mp.mpf(0)
+        e_oth = mp.exp(du_oth) if du_oth > mp.mpf(-200) else mp.mpf(0)
+    else:
+        e_non = [mp.exp(du_non[t]) for t in range(m_non)]
+        e_own = mp.exp(du_own)
+        e_oth = mp.exp(du_oth)
     act_non = [t for t in range(m_non) if e_non[t] != 0]
     Z_sl = mp.fsum(e_non[t] for t in act_non) + e_own + mp.mpf(K_sl - 1) * e_oth
     X_own = e_own / Z_sl
@@ -436,9 +445,10 @@ def solve_checkpoint_direct(G, j_val):
     # Stage 2: Full coupled Newton on all coordinates (both chain and G_d are already in the exact quadratic basin!)
     for it in range(120):
         ev = mp.exp(log_ev)
-        F, J, dF_dlogev, res, X01, c = eval_system(G, ev, x, lam)
+        F, J, dF_dlogev, res, X01, c = eval_system(G, ev, x, lam, truncate=True)
         if res < mp.mpf("1e-35"):
-            return ev, lam, res, X01, abs(c[T_G] - cT_target)
+            _, _, _, res_full, X01_full, c_full = eval_system(G, ev, x, lam, truncate=False)
+            return ev, lam, res_full, X01_full, abs(c_full[T_G] - cT_target)
         for i in range(n_red + 1):
             J[i, T_G] = dF_dlogev[i]
 
@@ -478,12 +488,12 @@ def solve_checkpoint_direct(G, j_val):
             break
 
     ev = mp.exp(log_ev)
-    _, _, _, res, X01, c = eval_system(G, ev, x, lam)
+    _, _, _, res, X01, c = eval_system(G, ev, x, lam, truncate=False)
     return ev, lam, res, X01, abs(c[T_G] - cT_target)
 
 
 def main():
-    print("=== EXACT 60-DIGIT CERTIFICATION OF LITERAL THEOREM 7.4 (M = 2d+14, K_sl = 3 m_non) ===", flush=True)
+    print("=== 60-DIGIT HIGH-PRECISION NUMERICAL VERIFICATION OF LITERAL THEOREM 7.4 (M = 2d+14, K_sl = 3 m_non) ===", flush=True)
     for d in [1, 2, 3]:
         G = build_exact_theorem74(d)
         N = 1 << d
@@ -512,7 +522,7 @@ def main():
             f"max_res = {mp.nstr(max_res, 3)} | max|lam-1| = {mp.nstr(max_lam_err, 3)}",
             flush=True,
         )
-    print("ALL LITERAL THEOREM 7.4 INSTANCES (d = 1..3) CERTIFIED TO < 1e-38 RESIDUAL!", flush=True)
+    print("ALL LITERAL THEOREM 7.4 INSTANCES (d = 1..3) NUMERICALLY VERIFIED (UN-TRUNCATED 60-DIGIT RES < 1e-38)!", flush=True)
 
 
 if __name__ == "__main__":
