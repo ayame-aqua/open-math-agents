@@ -1242,16 +1242,19 @@ lemma atkBR_sum_le {m k : ℕ} (G : SecurityGame m k) {c : Fin m → ℚ} {x y :
     rw [← Finset.sum_mul, hx_sum θ, one_mul]
   linarith
 
-/-- **Theorem 3(e) (Fixed-Budget Universal Support-Flip Theorem — Branch-Selection Free!)**:
+/-- **Theorem 4.3 (Budget-Parametric Universal Support-Flip Theorem — Branch-Selection Free!)**:
 For EVERY `d : ℕ`, EVERY `j ≤ 2^d`, and EVERY Bayes–Nash equilibrium `(c, x)` of `expGame d`
 at total coverage budget `r_j = ∑ v, expCov d j v` (regardless of equilibrium branch or tie-breaking!),
-the base attacker type `θ = 0` satisfies
+we have `IsLambdaBNE (expGame d) 1 c x`, `∀ v, 0 < c v ∧ c v < 1`, and
   `|x 0 1 - (if j % 2 = 0 then 0 else 1)| ≤ 1 / 4`.
-Consequently, ANY continuous budget-increasing equilibrium path of the SINGLE fixed game `expGame d`
-from budget `0` to `⌊r_{2^d}⌋` MUST flip `x 0 1` across `[≤ 1/4, ≥ 3/4]` at least `2^d - 1` times! -/
+Combined with `expGame_budget_lt_m_sub_one` (`0 < r_0 < ... < r_{2^d} < m - 1` for `d ≥ 2`),
+ANY continuous budget-increasing equilibrium continuation path of the single game `expGame d`
+from budget `0` to `r_target = m - 1` MUST flip `x 0 1` across `[≤ 1/4, ≥ 3/4]` at least `2^d` times! -/
 theorem expGame_all_BNE_flip (d j : ℕ) (hj : j ≤ 2 ^ d)
     {c : Fin (2 * d + 2) → ℚ} {x : Fin (4 * d + 2) → Fin (2 * d + 2) → ℚ}
     (hbne : IsBayesNash (expGame d) (∑ v, expCov d j v) c x) :
+    IsLambdaBNE (expGame d) 1 c x ∧
+    (∀ v : Fin (2 * d + 2), 0 < c v ∧ c v < 1) ∧
     |x ⟨0, by omega⟩ ⟨1, by omega⟩ - (if j % 2 = 0 then (0 : ℚ) else 1)| ≤ 1 / 4 := by
   have hD_pos : 0 < expD d := expD_pos d
   have heps_pos : 0 < expEps d := expEps_pos d
@@ -1797,7 +1800,24 @@ theorem expGame_all_BNE_flip (d j : ℕ) (hj : j ≤ 2 ^ d)
       have : 2 ≤ 2 * d + 2 := by omega
       exact_mod_cast this
     linarith
-  exact le_trans hcancel hfinal_ub
+  exact ⟨hlam_bne, hc_interior, le_trans hcancel hfinal_ub⟩
+
+/-- For every `d ≥ 2` and every `j ≤ 2^d`, the checkpoint budget `r_j = ∑ v, expCov d j v`
+lies strictly inside the open interval `(0, m - 1)` where `m - 1 = 2*d + 1`. -/
+theorem expGame_budget_lt_m_sub_one (d : ℕ) (hd : 2 ≤ d) (j : ℕ) (hj : j ≤ 2 ^ d) :
+    0 < ∑ v : Fin (2 * d + 2), expCov d j v ∧
+    ∑ v : Fin (2 * d + 2), expCov d j v < ((2 * d + 1 : ℕ) : ℚ) := by
+  have hr_lo : ((2 * d + 2 : ℕ) : ℚ) * (1 / 4) ≤ ∑ v, expCov d j v := by
+    calc ((2 * d + 2 : ℕ) : ℚ) * (1 / 4) = ∑ _v : Fin (2 * d + 2), (1 / 4 : ℚ) := by simp
+      _ ≤ ∑ v, expCov d j v := Finset.sum_le_sum fun v _ => (expCov_box d j hj v).1
+  have hr_hi : ∑ v, expCov d j v ≤ ((2 * d + 2 : ℕ) : ℚ) * (13 / 16) := by
+    calc ∑ v, expCov d j v ≤ ∑ _v : Fin (2 * d + 2), (13 / 16 : ℚ) :=
+          Finset.sum_le_sum fun v _ => (expCov_box d j hj v).2
+      _ = ((2 * d + 2 : ℕ) : ℚ) * (13 / 16) := by simp
+  have hd_q : (2 : ℚ) ≤ (d : ℚ) := by exact_mod_cast hd
+  have hm_cast : ((2 * d + 2 : ℕ) : ℚ) = 2 * (d : ℚ) + 2 := by push_cast; ring
+  have hm1_cast : ((2 * d + 1 : ℕ) : ℚ) = 2 * (d : ℚ) + 1 := by push_cast; ring
+  constructor <;> linarith
 
 /-! ## Section 5: Theorem 5 — M-Matrix `L₁`-Accretivity, Nonsingularity & `P_*(κ)` Obstruction -/
 
@@ -2063,6 +2083,7 @@ end BayesianSecurityGames
 #print axioms BayesianSecurityGames.expGame_strictly_increasing_budget
 #print axioms BayesianSecurityGames.expGame_base_type_flips
 #print axioms BayesianSecurityGames.expGame_all_BNE_flip
+#print axioms BayesianSecurityGames.expGame_budget_lt_m_sub_one
 #print axioms BayesianSecurityGames.expGame_single_perturbed_slope
 #print axioms BayesianSecurityGames.mMatrix_L1_accretive
 #print axioms BayesianSecurityGames.mMatrix_injective
