@@ -451,10 +451,10 @@ $c - 4b$ & $b \ge 10,\; -8 \le c - 4b \le 0$ & $9$ & $42$ & $5$ & $16$ \\
 Case-heavy combinatorial proofs over hundreds of boundary rays and finite tail cases are notoriously prone to oversight by hand.
 To eliminate any possibility of arithmetic or case-coverage error, we formally verified all main results in Lean~4 (toolchain \texttt{v4.33.1}) using \texttt{Mathlib}~\cite{Mathlib2020}, under strict compilation flags (\texttt{-DautoImplicit=false -DrelaxedAutoImplicit=false}) and audited every theorem to ensure zero \texttt{sorry}s and reliance solely on the standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
 
-Our formalization consists of two verified modules (available at \url{https://github.com/ayame-aqua/open-math-agents}):
+Our formalization consists of two completely self-contained \texttt{Mathlib}-only Lean~4 modules (available at \url{https://github.com/ayame-aqua/oeis-a178253-lean}):
 \begin{enumerate}
-  \item \texttt{LacunaryOdious.lean} ($804$ lines, compiles in $10.8\text{ s}$): a self-contained \texttt{Mathlib}-only proof of Lemma~\ref{lem:sep} (\texttt{digits\_two\_sum\_separated}), Theorem~\ref{thm:k2mod4} (\texttt{lacunary\_weight\_two\_mod\_four\_square\_odious}), the $S_4$-involution parity theorem (\texttt{G4\_even\_of\_not\_dvd}, \texttt{G4\_mod\_two\_four\_mul}), minimality of $m = 24$ (\texttt{G4\_even\_lt\_24}, \texttt{G4\_odd\_24}), and Theorem~\ref{thm:w4-lacunary} (\texttt{lacunary\_weight\_four\_exact\_24}).
-  \item \texttt{oeis-a178253.R1.H1.R1.lean} ($958$ lines, compiles in $21\text{ s}$): the complete unconditional proof of Theorem~\ref{thm:w4-uncond} for all $y \equiv 3 \pmod{4}$ ($y \ne 15$) and all $y \equiv 5 \pmod{8}$.
+  \item \texttt{OeisA178253/LacunaryOdious.lean} ($804$ lines, compiles in $10.8\text{ s}$): a self-contained proof of Lemma~\ref{lem:sep} (\texttt{digits\_two\_sum\_separated}), Theorem~\ref{thm:k2mod4} (\texttt{lacunary\_weight\_two\_mod\_four\_square\_odious}), the $S_4$-involution parity theorem (\texttt{G4\_even\_of\_not\_dvd}, \texttt{G4\_mod\_two\_four\_mul}), minimality of $m = 24$ (\texttt{G4\_even\_lt\_24}, \texttt{G4\_odd\_24}), and Theorem~\ref{thm:w4-lacunary} (\texttt{lacunary\_weight\_four\_exact\_24}).
+  \item \texttt{OeisA178253/Weight4Odious.lean} ($1049$ lines, compiles in $\approx 20\text{ s}$): the complete unconditional proof of Theorem~\ref{thm:w4-uncond} (\texttt{weight\_four\_not\_one\_mod\_eight} and \texttt{weight\_four\_even\_shift}) covering $100\%$ of odd weight-$4$ bases with $y \not\equiv 1 \pmod{8}$ (including $y = 15$).
 \end{enumerate}
 
 A notable engineering feature of the Lean~4 proof is our \emph{verified polynomial-in-$2^t$ reflection engine}.
