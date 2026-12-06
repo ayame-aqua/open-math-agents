@@ -103,12 +103,12 @@ In this paper we attack Conjecture~\ref{conj:a178253} from two directions---gene
   Using $S_k$-orbit symmetry and Lucas's theorem, we prove an exact modulo-$2$ formula for $G(k,m)$ indexed solely by set partitions of the binary $1$-bits of $k$ (Theorem~\ref{thm:orbit-parity}).
   As immediate consequences:
   \begin{itemize}
-    \item \emph{$2$-adic obstruction} (Corollary~\ref{cor:2adic}): if $2^{v_2(k)} \nmid m$, then $G(k,m)$ is even. Consequently, every sufficiently lacunary weight-$k$ integer satisfies $2^{v_2(k)} \mid a(n)$, giving an explicit proof that $\limsup a(n) = \infty$.
-    \item \emph{Periodicity and density-$1$ coverage} (Corollary~\ref{cor:periodicity}): for fixed $m$, the parity $G(k,m) \bmod 2$ depends only on $k \bmod 2^{\lfloor \log_2 m \rfloor + 1}$. In particular:
+    \item \emph{$2$-adic obstruction} (Corollary~\ref{cor:2adic}): if $2^{v_2(k)} \nmid m$, then $G(k,m)$ is even. Consequently, every sufficiently lacunary weight-$k$ integer $x$ satisfies $2^{v_2(k)} \mid a(x)$, giving an explicit proof that $\limsup a(x) = \infty$.
+    \item \emph{Periodicity and density-$1$ coverage} (Corollary~\ref{cor:periodicity}): for each fixed $m \ge 1$, the parity of $G(k,m)$ depends only on $k \bmod 2^{\lfloor \log_2 m \rfloor + 1}$. In particular:
     \begin{itemize}
-      \item for every $k \equiv 2 \pmod{4}$ ($50\%$ of all even weights), $G(k,2) = k(k+1)/2 \equiv 1 \pmod{2}$, so $a(n) = 2$ with asymptotic density~$1$ (Theorem~\ref{thm:k2mod4});
+      \item for every $k \equiv 2 \pmod{4}$ ($50\%$ of all even weights), $G(k,2) = k(k+1)/2 \equiv 1 \pmod{2}$, so $a(x) = 2$ with asymptotic density~$1$ (Theorem~\ref{thm:k2mod4});
       \item for $k = 4$ (and all $k \equiv 4, 12, 24, 28 \pmod{32}$), $G(k, m)$ is even for all $1 \le m \le 23$ and odd at $m = 24$, proving that $a(y) = 24$ with asymptotic density~$1$ among all weight-$4$ integers (Theorem~\ref{thm:w4-lacunary});
-      \item altogether, $13/16 = 81.25\%$ of all even weight classes $k \bmod 32$ satisfy $a(n) \le 28$ with asymptotic density~$1$.
+      \item altogether, $13/16 = 81.25\%$ of all even weight classes $k \bmod 32$ satisfy $a(x) \le 28$ with asymptotic density~$1$.
     \end{itemize}
   \end{itemize}
 
@@ -451,11 +451,32 @@ $c - 4b$ & $b \ge 10,\; -8 \le c - 4b \le 0$ & $9$ & $42$ & $5$ & $16$ \\
 Case-heavy combinatorial proofs over hundreds of boundary rays and finite tail cases are notoriously prone to oversight by hand.
 To eliminate any possibility of arithmetic or case-coverage error, we formally verified all main results in Lean~4 (toolchain \texttt{v4.33.1}) using \texttt{Mathlib}~\cite{Mathlib2020}, with the strict options \texttt{autoImplicit = false} and \texttt{relaxedAutoImplicit = false}, and audited every theorem to ensure zero \texttt{sorry}s and reliance solely on the standard axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
 
-Our formalization consists of two completely self-contained \texttt{Mathlib}-only Lean~4 modules (available at \url{https://github.com/ayame-aqua/oeis-a178253-lean}):
+Our formalization consists of two completely self-contained \texttt{Mathlib}-only Lean~4 modules, publicly archived at \url{https://github.com/ayame-aqua/oeis-a178253-lean}:
 \begin{enumerate}
-  \item \texttt{OeisA178253/LacunaryOdious.lean} ($804$ lines, compiles in $10.8\text{ s}$): a self-contained proof of Lemma~\ref{lem:sep} (\texttt{digits\_two\_sum\_separated}), Theorem~\ref{thm:k2mod4} (via \texttt{lacunary\_weight\_two\_mod\_four\_}\allowbreak\texttt{square\_odious}), the $S_4$-involution parity theorem (\texttt{G4\_even\_of\_not\_dvd}, \texttt{G4\_mod\_two\_four\_mul}), minimality of $m = 24$ (\texttt{G4\_even\_lt\_24}, \texttt{G4\_odd\_24}), and Theorem~\ref{thm:w4-lacunary} (\texttt{lacunary\_weight\_four\_exact\_24}).
-  \item \texttt{OeisA178253/Weight4Odious.lean} ($1049$ lines, compiles in $\approx 18\text{ s}$): the complete unconditional proof of Theorem~\ref{thm:w4-uncond} (\texttt{weight\_four\_not\_one\_mod\_eight} and \texttt{weight\_four\_even\_shift}) covering $100\%$ of odd weight-$4$ bases with $y \not\equiv 1 \pmod{8}$ (including $y = 15$).
+  \item \texttt{OeisA178253/LacunaryOdious.lean} ($804$ lines, compiles in $10.8\text{ s}$): proves Lemma~\ref{lem:sep}, Theorem~\ref{thm:k2mod4}, the $S_4$-involution parity theorem, minimality of $m = 24$, and Theorem~\ref{thm:w4-lacunary}.
+  \item \texttt{OeisA178253/Weight4Odious.lean} ($1049$ lines, compiles in $\approx 18\text{ s}$): proves Theorem~\ref{thm:w4-uncond} unconditionally for $100\%$ of odd weight-$4$ bases with $y \not\equiv 1 \pmod{8}$ (including $y = 15$) and their $2^r$-multiples.
 \end{enumerate}
+The correspondence between the theorems in this paper and their formally verified Lean~4 declarations is summarized in Table~\ref{tab:lean}.
+
+\begin{table}[ht]
+\centering
+\caption{Correspondence between paper results and formally verified Lean~4 declarations.}
+\label{tab:lean}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Paper result & Lean~4 declaration \\
+\midrule
+Lemma~\ref{lem:sep} (Separated block sums) & \texttt{LacunaryOdious.digits\_two\_sum\_separated} \\
+Theorem~\ref{thm:k2mod4} ($k \equiv 2 \pmod{4}$) & \texttt{LacunaryOdious.lacunary\_weight\_two\_mod\_four\_square\_odious} \\
+$S_4$-involution parity & \texttt{LacunaryOdious.G4\_even\_of\_not\_dvd}, \texttt{G4\_mod\_two\_four\_mul} \\
+Minimality of $m = 24$ & \texttt{LacunaryOdious.G4\_even\_lt\_24}, \texttt{G4\_odd\_24} \\
+Theorem~\ref{thm:w4-lacunary} (Weight-$4$, $a(y)=24$) & \texttt{LacunaryOdious.lacunary\_weight\_four\_exact\_24} \\
+Theorem~\ref{thm:w4-uncond} ($y \not\equiv 1 \pmod{8}$) & \texttt{Weight4Odious.weight\_four\_not\_one\_mod\_eight} \\
+Theorem~\ref{thm:w4-uncond} ($x = 2^r y$) & \texttt{Weight4Odious.weight\_four\_even\_shift} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 A notable engineering feature of the Lean~4 proof is our \emph{verified polynomial-in-$2^t$ reflection engine}.
 Evaluating \texttt{Nat.digits 2} directly inside the Lean kernel on $700$-bit integers such as $(5 + 2^7 + 2^{53})^{13}$ exceeds the default kernel recursion depth.
